@@ -125,8 +125,8 @@ func (r *Reader) startRepoTrashExpiry(ctx context.Context, db *sql.DB, config *S
 			select {
 			case <-ctx.Done():
 				return
-			case now := <-ticker.C:
-				r.pruneExpiredTrash(ctx, db, config, now.Unix())
+			case <-ticker.C:
+				r.pruneExpiredTrash(ctx, db, config, time.Now().Unix())
 			}
 		}
 	}()

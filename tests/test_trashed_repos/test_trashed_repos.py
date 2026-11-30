@@ -1,4 +1,10 @@
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+
 import pytest
+from pysearpc import SearpcError
+from seaserv.service import SEAFILE_DATA_DIR
 from tests.config import USER
 from seaserv import seafile_api as api
 
@@ -48,3 +54,30 @@ def test_trashed_repos(repo):
     api.empty_repo_trash_by_owner(USER)
     t_trash_repos_by_owner = api.get_trash_repos_by_owner(USER)
     assert len(t_trash_repos_by_owner) == 0
+
+@pytest.mark.parametrize(("trigger", "operation", "restored"), [
+    ("BEFORE DELETE ON RepoTrash", api.del_repo_from_trash, False),
+    ("BEFORE INSERT ON Repo", api.restore_repo_from_trash, True),
+    ("BEFORE INSERT ON Branch", api.restore_repo_from_trash, True),
+])
+def test_sqlite_trash_mutation_rolls_back(repo, trigger, operation, restored):
+    path = Path(SEAFILE_DATA_DIR) / "seafile.db"
+    if not path.is_file():
+        pytest.skip("requires the SQLite core database")
+
+    api.remove_repo(repo.id)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(f"CREATE TRIGGER fail_trash_change {trigger} WHEN "
+                   f"{'OLD' if 'DELETE' in trigger else 'NEW'}.repo_id = '{repo.id}' "
+                   "BEGIN SELECT RAISE(ABORT, 'injected trash failure'); END")
+        try:
+            with pytest.raises(SearpcError):
+                operation(repo.id)
+            for table, expected in (("RepoTrash", 1), ("GarbageRepos", 0), ("Repo", 0)):
+                assert db.execute(f"SELECT count(*) FROM {table} WHERE repo_id = ?", (repo.id,)).fetchone() == (expected,)
+        finally:
+            db.execute("DROP TRIGGER fail_trash_change")
+
+        operation(repo.id)
+        assert db.execute("SELECT count(*) FROM RepoTrash WHERE repo_id = ?", (repo.id,)).fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM Repo WHERE repo_id = ?", (repo.id,)).fetchone() == (int(restored),)

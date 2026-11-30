@@ -2869,50 +2869,66 @@ seaf_repo_manager_del_repo_from_trash (SeafRepoManager *mgr,
                                        const char *repo_id,
                                        GError **error)
 {
-    /* As long as the repo is successfully moved into GarbageRepo table,
-     * we consider this operation successful.
-     */
-    if (add_deleted_repo_record (mgr, repo_id) < 0) {
-        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
-                     "DB error: Add deleted record");
-        return -1;
+    SeafDB *db = mgr->seaf->db;
+    SeafDBTrans *trans = seaf_db_begin_transaction (db);
+    if (!trans)
+        goto error;
+
+    if (seaf_db_type (db) == SEAF_DB_TYPE_PGSQL) {
+        gboolean db_err;
+        gboolean exists = seaf_db_trans_check_for_existence (
+            trans, "SELECT 1 FROM GarbageRepos WHERE repo_id = ?",
+            &db_err, 1, "string", repo_id);
+        if (db_err || (!exists && seaf_db_trans_query (
+                trans, "INSERT INTO GarbageRepos (repo_id) VALUES (?)",
+                1, "string", repo_id) < 0))
+            goto rollback;
+    } else if (seaf_db_trans_query (trans, "REPLACE INTO GarbageRepos (repo_id) VALUES (?)",
+                                    1, "string", repo_id) < 0) {
+        goto rollback;
     }
 
-    seaf_db_statement_query (mgr->seaf->db,
-                             "DELETE FROM RepoFileCount WHERE repo_id = ?",
-                             1, "string", repo_id);
+    if (seaf_db_trans_query (trans, "DELETE FROM RepoFileCount WHERE repo_id = ?",
+                             1, "string", repo_id) < 0 ||
+        seaf_db_trans_query (trans, "DELETE FROM RepoTrash WHERE repo_id = ?",
+                             1, "string", repo_id) < 0 ||
+        seaf_db_trans_query (trans, "DELETE FROM RepoInfo WHERE repo_id = ?",
+                             1, "string", repo_id) < 0 ||
+        seaf_db_commit (trans) < 0)
+        goto rollback;
 
-    seaf_db_statement_query (mgr->seaf->db,
-                             "DELETE FROM RepoTrash WHERE repo_id = ?",
-                             1, "string", repo_id);
-
-    seaf_db_statement_query (mgr->seaf->db,
-                             "DELETE FROM RepoInfo WHERE repo_id = ?",
-                             1, "string", repo_id);
-
+    seaf_db_trans_close (trans);
     return 0;
+
+rollback:
+    seaf_db_rollback (trans);
+    seaf_db_trans_close (trans);
+error:
+    g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
+                 "Failed to remove repository from trash.");
+    return -1;
 }
 
 int
 seaf_repo_manager_empty_repo_trash (SeafRepoManager *mgr, GError **error)
 {
     GList *trash_repos = NULL, *ptr;
-    SeafileTrashRepo *repo;
+    int ret = 0;
 
     trash_repos = seaf_repo_manager_get_trash_repo_list (mgr, -1, -1, error);
-    if (*error)
+    if (error && *error)
         return -1;
 
     for (ptr = trash_repos; ptr; ptr = ptr->next) {
-        repo = ptr->data;
-        seaf_repo_manager_del_repo_from_trash (mgr,
-                                               seafile_trash_repo_get_repo_id(repo),
-                                               NULL);
-        g_object_unref (repo);
+        SeafileTrashRepo *repo = ptr->data;
+        ret = seaf_repo_manager_del_repo_from_trash (
+            mgr, seafile_trash_repo_get_repo_id (repo), error);
+        if (ret < 0)
+            break;
     }
 
-    g_list_free (trash_repos);
-    return 0;
+    g_list_free_full (trash_repos, g_object_unref);
+    return ret;
 }
 
 int
@@ -2921,22 +2937,22 @@ seaf_repo_manager_empty_repo_trash_by_owner (SeafRepoManager *mgr,
                                              GError **error)
 {
     GList *trash_repos = NULL, *ptr;
-    SeafileTrashRepo *repo;
+    int ret = 0;
 
     trash_repos = seaf_repo_manager_get_trash_repos_by_owner (mgr, owner, error);
-    if (*error)
+    if (error && *error)
         return -1;
 
     for (ptr = trash_repos; ptr; ptr = ptr->next) {
-        repo = ptr->data;
-        seaf_repo_manager_del_repo_from_trash (mgr,
-                                               seafile_trash_repo_get_repo_id(repo),
-                                               NULL);
-        g_object_unref (repo);
+        SeafileTrashRepo *repo = ptr->data;
+        ret = seaf_repo_manager_del_repo_from_trash (
+            mgr, seafile_trash_repo_get_repo_id (repo), error);
+        if (ret < 0)
+            break;
     }
 
-    g_list_free (trash_repos);
-    return 0;
+    g_list_free_full (trash_repos, g_object_unref);
+    return ret;
 }
 
 int
@@ -2958,27 +2974,35 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
     }
 
     SeafDBTrans *trans = seaf_db_begin_transaction (mgr->seaf->db);
+    if (!trans) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
+                     "DB error: Create restore transaction.");
+        ret = -1;
+        goto out;
+    }
 
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM Repo WHERE repo_id=?",
                                                 &db_err, 1, "string", repo_id);
+    if (db_err)
+        goto query_error;
 
     if (!exists) {
         ret = seaf_db_trans_query (trans,
                                    "INSERT INTO Repo(repo_id) VALUES (?)",
-                                   1, "string", repo_id) < 0;
+                                   1, "string", repo_id);
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Insert Repo.");
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            goto out;
+            goto rollback;
         }
     }
 
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM RepoOwner WHERE repo_id=?",
                                                 &db_err, 1, "string", repo_id);
+    if (db_err)
+        goto query_error;
 
     if (!exists) {
         ret = seaf_db_trans_query (trans,
@@ -2988,15 +3012,15 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Insert Repo Owner.");
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            goto out;
+            goto rollback;
         }
     }
 
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM Branch WHERE repo_id=?",
                                                 &db_err, 1, "string", repo_id);
+    if (db_err)
+        goto query_error;
     if (!exists) {
         ret = seaf_db_trans_query (trans,
                                    "INSERT INTO Branch (name, repo_id, commit_id) VALUES ('master', ?, ?)",
@@ -3005,15 +3029,15 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Insert Branch.");
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            goto out;
+            goto rollback;
         }
     }
 
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM RepoHead WHERE repo_id=?",
                                                 &db_err, 1, "string", repo_id);
+    if (db_err)
+        goto query_error;
     if (!exists) {
         ret = seaf_db_trans_query (trans,
                                    "INSERT INTO RepoHead (repo_id, branch_name) VALUES (?, 'master')",
@@ -3021,9 +3045,7 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Set RepoHead.");
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            goto out;
+            goto rollback;
         }
     }
 
@@ -3031,6 +3053,8 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM RepoSize WHERE repo_id=?",
                                                 &db_err, 1, "string", repo_id);
+    if (db_err)
+        goto query_error;
 
     if (!exists) {
         ret = seaf_db_trans_query (trans,
@@ -3041,9 +3065,7 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Insert Repo Size.");
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            goto out;
+            goto rollback;
         }
     }
 
@@ -3051,6 +3073,8 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM RepoInfo WHERE repo_id=?",
                                                 &db_err, 1, "string", repo_id);
+    if (db_err)
+        goto query_error;
 
     if (!exists) {
         head_id = seafile_trash_repo_get_head_id (repo);
@@ -3058,10 +3082,7 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
                                                             repo_id, head_id);
         if (!commit) {
             seaf_warning ("Commit %.8s of repo %.8s not found.\n", repo_id, head_id);
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            ret = -1;
-            goto out;
+            goto rollback;
         }
         ret = seaf_db_trans_query (trans,
                                    "INSERT INTO RepoInfo (repo_id, name, update_time, version, is_encrypted, last_modifier) VALUES (?, ?, ?, ?, ?, ?)",
@@ -3074,9 +3095,7 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Insert Repo Info.");
-            seaf_db_rollback (trans);
-            seaf_db_trans_close (trans);
-            goto out;
+            goto rollback;
         }
     }
 
@@ -3086,20 +3105,25 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
     if (ret < 0) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                      "DB error: delete from RepoTrash.");
-        seaf_db_rollback (trans);
-        seaf_db_trans_close (trans);
-        goto out;
+        goto rollback;
     }
 
     if (seaf_db_commit (trans) < 0) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                      "DB error: Failed to commit.");
-        seaf_db_rollback (trans);
-        ret = -1;
+        goto rollback;
     }
 
     seaf_db_trans_close (trans);
+    goto out;
 
+query_error:
+    g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
+                 "DB error: Check existing restore metadata.");
+rollback:
+    seaf_db_rollback (trans);
+    seaf_db_trans_close (trans);
+    ret = -1;
 out:
     seaf_commit_unref (commit);
     g_object_unref (repo);

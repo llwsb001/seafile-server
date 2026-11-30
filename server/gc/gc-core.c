@@ -1187,8 +1187,16 @@ delete_garbaged_repos (int dry_run, int thread_num, int verbose)
             continue;
         }
 
-        /* Confirm repo doesn't exist before removing blocks. */
-        if (!seaf_repo_manager_repo_exists (seaf->repo_mgr, repo_id)) {
+        gboolean db_err;
+        gboolean exists = seaf_db_statement_exists (
+            seaf->db, "SELECT 1 FROM Repo WHERE repo_id = ?",
+            &db_err, 1, "string", repo_id);
+        if (db_err) {
+            seaf_warning ("Could not check deleted repository %s; leaving it for retry.\n", repo_id);
+            continue;
+        }
+
+        if (!exists) {
             if (!dry_run) {
                 seaf_message ("Start to GC deleted repo %s.\n", repo_id);
                 // Remove commit

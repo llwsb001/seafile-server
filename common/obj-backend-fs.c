@@ -231,31 +231,37 @@ save_obj_contents (const char *path, const void *data, int len, gboolean need_sy
     if (writen (fd, data, len) < 0) {
         seaf_warning ("[obj backend] Failed to write obj %s: %s.\n",
                       tmp_path, strerror(errno));
-        return -1;
+        goto close_and_remove;
     }
 
     if (need_sync && fsync_obj_contents (fd) < 0)
-        return -1;
+        goto close_and_remove;
 
-    /* Close may return error, especially in NFS. */
+    /* Close may report a write error. The descriptor must not be closed again. */
     if (close (fd) < 0) {
-        seaf_warning ("[obj backend Failed close obj %s: %s.\n",
+        seaf_warning ("[obj backend] Failed to close obj %s: %s.\n",
                       tmp_path, strerror(errno));
-        return -1;
+        goto remove_tmp;
     }
 
     if (need_sync) {
         if (rename_and_sync (tmp_path, path) < 0)
-            return -1;
-    } else {
-        if (g_rename (tmp_path, path) < 0) {
-            seaf_warning ("[obj backend] Failed to rename %s: %s.\n",
-                          path, strerror(errno));
-            return -1;
-        }
+            goto remove_tmp;
+    } else if (g_rename (tmp_path, path) < 0) {
+        seaf_warning ("[obj backend] Failed to rename %s: %s.\n",
+                      path, strerror(errno));
+        goto remove_tmp;
     }
 
     return 0;
+
+close_and_remove:
+    close (fd);
+remove_tmp:
+    if (g_unlink (tmp_path) < 0 && errno != ENOENT)
+        seaf_warning ("[obj backend] Failed to remove tmp file %s: %s.\n",
+                      tmp_path, strerror(errno));
+    return -1;
 }
 
 static int

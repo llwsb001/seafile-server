@@ -57,7 +57,7 @@ func (w *fileWriter) revertEntry(directory bool) searpc.Handler {
 				return 0, nil
 			}
 			desc := fmt.Sprintf("Reverted file \"%s\" to status at %s",
-				entry.Name, time.Unix(old.Ctime, 0).Format(time.DateTime))
+				entry.Name, repoRevertTime(old.Ctime).Format(time.DateTime))
 			if directory {
 				desc = fmt.Sprintf("Recovered deleted directory \"%s\"", entry.Name)
 			}

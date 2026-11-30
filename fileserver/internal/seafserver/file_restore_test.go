@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 )
 
 func TestFileRestoreWithNewParentsPublishesAtomically(t *testing.T) {
 	t.Setenv("ENABLE_NOTIFICATION_SERVER", "false")
+	t.Setenv("TZ", "UTC-8")
 	ctx := context.Background()
 	db, dataDir := openFileWriteFixture(t)
 	reader := NewReader(db, dataDir)
@@ -69,6 +71,14 @@ func TestFileRestoreWithNewParentsPublishesAtomically(t *testing.T) {
 	restored, err := reader.Commit(repoID, head())
 	if err != nil {
 		t.Fatal(err)
+	}
+	historicalCommit, err := reader.Commit(repoID, historical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedTime := time.Unix(historicalCommit.Ctime, 0).UTC().Add(8 * time.Hour).Format(time.DateTime)
+	if expected := `Reverted file "empty.txt" to status at ` + expectedTime; restored.Desc != expected {
+		t.Fatalf("restore description = %q, want %q", restored.Desc, expected)
 	}
 	mkdir, err := reader.Commit(repoID, restored.ParentID.String)
 	if err != nil || mkdir.Desc != `Added directory "one/two"` || mkdir.ParentID.String != before {

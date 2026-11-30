@@ -90,6 +90,41 @@ func TestSQLiteMergeDirectoryConflictName(t *testing.T) {
 	}
 }
 
+func TestSQLiteMergeFileConflictUsesIncomingMtime(t *testing.T) {
+	dbType, jwtKey := option.DBType, option.JWTPrivateKey
+	option.DBType, option.JWTPrivateKey = "sqlite", ""
+	t.Cleanup(func() {
+		option.DBType, option.JWTPrivateKey = dbType, jwtKey
+	})
+
+	const name = "shared.report.txt"
+	const modifier = "remote@example.test"
+	const mtime int64 = 1795625430
+	head := &fsmgr.SeafDirent{ID: "local", Name: name, Mode: syscall.S_IFREG | 0644}
+	expected := "shared.report (SFConflict " + modifier + " " +
+		time.Unix(mtime, 0).Format("2006-01-02-15-04-05") + ").txt"
+	for _, tc := range []struct {
+		name string
+		base *fsmgr.SeafDirent
+		head *fsmgr.SeafDirent
+	}{
+		{name: "add add", head: head},
+		{name: "both modified", base: &fsmgr.SeafDirent{ID: "base", Name: name, Mode: head.Mode}, head: head},
+		{name: "directory collides with file", head: &fsmgr.SeafDirent{ID: "directory", Name: name, Mode: syscall.S_IFDIR | 0755}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remote := &fsmgr.SeafDirent{ID: "remote", Name: name, Mode: head.Mode, Modifier: modifier, Mtime: mtime}
+			opt := mergeOptions{emailToNickname: make(map[string]string)}
+			if _, err := mergeEntries(mergeTestRepoID, []*fsmgr.SeafDirent{tc.base, tc.head, remote}, "/projected", &opt); err != nil {
+				t.Fatal(err)
+			}
+			if !opt.conflict || remote.Name != expected {
+				t.Fatalf("incoming entry named %q, want %q", remote.Name, expected)
+			}
+		})
+	}
+}
+
 /*
 test directory structure:
 tree1

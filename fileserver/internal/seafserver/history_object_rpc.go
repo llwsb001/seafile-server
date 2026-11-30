@@ -21,7 +21,7 @@ func (r *Reader) fileIDByCommitAndPath(ctx context.Context, args []json.RawMessa
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errBadArgs, "Bad repo id")
+		return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "Bad repo id"))
 	}
 	commit, err := r.Commit(*repoID, *commitID)
 	if err != nil {
@@ -82,7 +82,7 @@ func (r *Reader) directoryAtCommit(ctx context.Context, args []json.RawMessage) 
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errBadArgs, "Bad repo id")
+		return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "Bad repo id"))
 	}
 	commit, err := r.Commit(*repoID, *commitID)
 	if err != nil {
@@ -101,7 +101,7 @@ func (r *Reader) listDirByID(ctx context.Context, args []json.RawMessage) (any, 
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errBadArgs, "Bad repo id")
+		return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "Bad repo id"))
 	}
 	dir, err := r.Directory(repo, *dirID)
 	if err != nil {

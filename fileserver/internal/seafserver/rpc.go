@@ -97,7 +97,7 @@ func (r *Reader) fileCountInfoByPath(ctx context.Context, args []json.RawMessage
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errGeneral, "Library not exists")
+		return nil, sqliteReadRPCError(err, rpcError(errGeneral, "Library not exists"))
 	}
 	dir, rpcErr := r.directoryByPath(repo, repo.RootID, *path)
 	if rpcErr != nil {
@@ -126,6 +126,14 @@ func rpcError(code int, message string) *searpc.RPCError {
 	return &searpc.RPCError{Code: code, Message: message}
 }
 
+func sqliteReadRPCError(err error, fallback *searpc.RPCError) *searpc.RPCError {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY {
+		return rpcError(errInternal, "Repository database is busy")
+	}
+	return fallback
+}
+
 func (r *Reader) getRepo(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	id := stringArgument(args, 0)
 	if id == nil {
@@ -136,11 +144,7 @@ func (r *Reader) getRepo(ctx context.Context, args []json.RawMessage) (any, *sea
 	}
 	repo, err := r.Repo(ctx, *id)
 	if err != nil {
-		var sqliteErr *sqlite.Error
-		if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY {
-			return nil, rpcError(errInternal, "Repository database is busy")
-		}
-		return nil, nil
+		return nil, sqliteReadRPCError(err, nil)
 	}
 	return repoObject(repo), nil
 }
@@ -186,7 +190,7 @@ func (r *Reader) fileIDByPath(ctx context.Context, args []json.RawMessage) (any,
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errInternal, "Get repo error")
+		return nil, sqliteReadRPCError(err, rpcError(errInternal, "Get repo error"))
 	}
 	formatted := formatPath(*path)
 	if formatted == "/" {

@@ -35,7 +35,7 @@ func (r *Reader) listDirWithPermission(permissions *permissionReader) searpc.Han
 		}
 		repo, err := r.Repo(ctx, *repoID)
 		if err != nil {
-			return nil, rpcError(errBadArgs, "Bad repo id")
+			return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "Bad repo id"))
 		}
 
 		dirPath := formatPath(*path)

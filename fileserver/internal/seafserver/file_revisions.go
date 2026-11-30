@@ -40,7 +40,7 @@ func (r *Reader) fileRevisions(config *ServerConfig) searpc.Handler {
 		}
 		repo, err := r.Repo(ctx, *repoID)
 		if err != nil {
-			return nil, rpcError(errGeneral, "No such repo "+*repoID)
+			return nil, sqliteReadRPCError(err, rpcError(errGeneral, "No such repo "+*repoID))
 		}
 		headID := repo.HeadCommitID
 		if start != nil {

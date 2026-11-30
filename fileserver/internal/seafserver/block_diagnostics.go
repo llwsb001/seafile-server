@@ -20,7 +20,7 @@ func (r *Reader) listFileBlocks(ctx context.Context, args []json.RawMessage) (an
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errBadArgs, "Bad repo id")
+		return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "Bad repo id"))
 	}
 	file, err := r.File(repo, *fileID)
 	if err != nil {
@@ -63,7 +63,7 @@ func (r *Reader) checkRepoBlocksMissing(ctx context.Context, args []json.RawMess
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errBadArgs, "Repo not found")
+		return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "Repo not found"))
 	}
 
 	var result strings.Builder

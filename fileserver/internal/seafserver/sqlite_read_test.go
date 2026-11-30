@@ -62,6 +62,16 @@ func TestGetRepoWaitsForContentionBeyondWriteBusyTimeout(t *testing.T) {
 		rpcErr.Code != errInternal || rpcErr.Message != "Repository database is busy" {
 		t.Fatalf("busy repo lookup returned %v, %v", result, rpcErr)
 	}
+	for name, args := range map[string][]json.RawMessage{
+		"seafile_get_file_id_by_path": fileWriteRPCArgs(t, testVirtualOrigin, "/name"),
+		"get_virtual_repo":            fileWriteRPCArgs(t, testVirtualOrigin, "/"),
+	} {
+		handler := reader.RPCHandlers(NewServerConfig(db, nil))[name]
+		if result, rpcErr := handler(ctx, args); result != nil || rpcErr == nil ||
+			rpcErr.Code != errInternal || rpcErr.Message != "Repository database is busy" {
+			t.Fatalf("%s during SQLite lock returned %v, %v", name, result, rpcErr)
+		}
+	}
 	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
 		t.Fatal(err)
 	}

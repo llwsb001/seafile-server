@@ -39,7 +39,7 @@ func (r *Reader) searchFiles(scoped bool) searpc.Handler {
 		}
 		repo, err := r.Repo(ctx, *id)
 		if err != nil {
-			return nil, nil
+			return nil, sqliteReadRPCError(err, nil)
 		}
 		dir, rpcErr := r.directoryByPath(repo, repo.RootID, path)
 		if rpcErr != nil {

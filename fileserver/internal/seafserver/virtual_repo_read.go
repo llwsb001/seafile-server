@@ -27,14 +27,14 @@ func (r *Reader) getVirtualRepo(ctx context.Context, args []json.RawMessage) (an
 	}
 	var repoID string
 	if err := r.db.QueryRowContext(ctx, query, values...).Scan(&repoID); err != nil {
-		return nil, nil
+		return nil, sqliteReadRPCError(err, nil)
 	}
 	if !validRepoID(repoID) {
 		return nil, rpcError(errBadArgs, "Invalid repo id")
 	}
 	repo, err := r.Repo(ctx, repoID)
 	if err != nil {
-		return nil, nil
+		return nil, sqliteReadRPCError(err, nil)
 	}
 	return repoObject(repo), nil
 }
@@ -47,15 +47,21 @@ func (r *Reader) listVirtualReposByOwner(permissions *permissionReader) searpc.H
 		}
 		ids, err := r.virtualRepoIDsByOwner(ctx, *owner)
 		if err != nil {
-			return nil, rpcError(errGeneral, "DB error")
+			return nil, sqliteReadRPCError(err, rpcError(errGeneral, "DB error"))
 		}
 		var repos []map[string]any
 		for _, id := range ids {
 			repo, err := r.Repo(ctx, id)
+			if rpcErr := sqliteReadRPCError(err, nil); rpcErr != nil {
+				return nil, rpcErr
+			}
 			if err != nil || repo.VirtualInfo == nil {
 				continue
 			}
 			origin, err := r.Repo(ctx, repo.VirtualInfo.OriginRepoID)
+			if rpcErr := sqliteReadRPCError(err, nil); rpcErr != nil {
+				return nil, rpcErr
+			}
 			if err != nil {
 				continue
 			}

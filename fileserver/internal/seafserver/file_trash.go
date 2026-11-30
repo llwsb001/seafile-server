@@ -51,7 +51,7 @@ func (r *Reader) deletedEntries(config *ServerConfig) searpc.Handler {
 		cutoff = max(cutoff, showSince)
 		repo, err := r.Repo(ctx, *repoID)
 		if err != nil {
-			return nil, rpcError(errGeneral, "Invalid repo id")
+			return nil, sqliteReadRPCError(err, rpcError(errGeneral, "Invalid repo id"))
 		}
 		head, err := r.Commit(*repoID, repo.HeadCommitID)
 		if err != nil {

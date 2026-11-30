@@ -163,7 +163,7 @@ func mergeEntries(storeID string, dents []*fsmgr.SeafDirent, baseDir string, opt
 		} else if base != nil && base.ID == remote.ID {
 			mergedDents = append(mergedDents, head)
 		} else {
-			conflictName, _ := mergeConflictFileName(storeID, opt, baseDir, head.Name)
+			conflictName, _ := mergeConflictFileName(storeID, opt, baseDir, remote.Name, remote)
 			if conflictName == "" {
 				err := fmt.Errorf("failed to generate conflict file name")
 				return nil, err
@@ -176,7 +176,7 @@ func mergeEntries(storeID string, dents []*fsmgr.SeafDirent, baseDir string, opt
 	} else if base != nil && head == nil && remote != nil {
 		if base.ID != remote.ID {
 			if dents[1] != nil {
-				conflictName, _ := mergeConflictFileName(storeID, opt, baseDir, remote.Name)
+				conflictName, _ := mergeConflictFileName(storeID, opt, baseDir, remote.Name, remote)
 				if conflictName == "" {
 					err := fmt.Errorf("failed to generate conflict file name")
 					return nil, err
@@ -208,7 +208,7 @@ func mergeEntries(storeID string, dents []*fsmgr.SeafDirent, baseDir string, opt
 		} else if dents[0] != nil && dents[0].ID == dents[1].ID {
 			mergedDents = append(mergedDents, remote)
 		} else {
-			conflictName, _ := mergeConflictFileName(storeID, opt, baseDir, remote.Name)
+			conflictName, _ := mergeConflictFileName(storeID, opt, baseDir, remote.Name, remote)
 			if conflictName == "" {
 				err := fmt.Errorf("failed to generate conflict file name")
 				return nil, err
@@ -323,7 +323,13 @@ func mergeDirectories(storeID string, dents []*fsmgr.SeafDirent, baseDir string,
 	return mergedDents, nil
 }
 
-func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName string) (string, error) {
+func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName string, remote *fsmgr.SeafDirent) (string, error) {
+	// The incoming file entry is already available during a three-way merge.
+	// Use its metadata even when the merge root differs from the remote commit's root.
+	if option.DBType == "sqlite" && remote != nil {
+		nickname := getNickNameByModifier(opt.emailToNickname, remote.Modifier)
+		return genConflictPath(fileName, nickname, remote.Mtime), nil
+	}
 	var modifier string
 	var mtime int64
 	filePath := filepath.Join(baseDir, fileName)
@@ -347,7 +353,7 @@ func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName 
 
 func mergeConflictDirName(storeID string, opt *mergeOptions, baseDir, dirName string) (string, error) {
 	if option.DBType != "sqlite" {
-		return mergeConflictFileName(storeID, opt, baseDir, dirName)
+		return mergeConflictFileName(storeID, opt, baseDir, dirName, nil)
 	}
 
 	// The C server names directory conflicts after the remote commit author and merge time.

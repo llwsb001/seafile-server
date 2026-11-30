@@ -131,7 +131,8 @@ connection_charset = utf8
         self.create_database_tables()
         logger.info('Starting seafile server')
         self.start_seafile()
-        self.start_fileserver()
+        if self.fileserver == 'go_fileserver':
+            self.start_fileserver()
 
     def create_database_tables(self):
         if self.db == 'mysql':

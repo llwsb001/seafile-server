@@ -1187,16 +1187,18 @@ delete_garbaged_repos (int dry_run, int thread_num, int verbose)
             continue;
         }
 
+        /* An older server could mark a library before its trash row was removed. */
         gboolean db_err;
-        gboolean exists = seaf_db_statement_exists (
-            seaf->db, "SELECT 1 FROM Repo WHERE repo_id = ?",
-            &db_err, 1, "string", repo_id);
+        gboolean retained = seaf_db_statement_exists (
+            seaf->db, "SELECT 1 FROM Repo WHERE repo_id = ? "
+            "UNION ALL SELECT 1 FROM RepoTrash WHERE repo_id = ?",
+            &db_err, 2, "string", repo_id, "string", repo_id);
         if (db_err) {
             seaf_warning ("Could not check deleted repository %s; leaving it for retry.\n", repo_id);
             continue;
         }
 
-        if (!exists) {
+        if (!retained) {
             if (!dry_run) {
                 seaf_message ("Start to GC deleted repo %s.\n", repo_id);
                 // Remove commit

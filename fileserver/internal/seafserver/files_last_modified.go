@@ -25,7 +25,7 @@ func (r *Reader) filesLastModified(ctx context.Context, args []json.RawMessage) 
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errGeneral, "No such repo "+*repoID)
+		return nil, sqliteReadRPCError(err, rpcError(errGeneral, "No such repo "+*repoID))
 	}
 	head, err := r.Commit(*repoID, repo.HeadCommitID)
 	if err != nil {

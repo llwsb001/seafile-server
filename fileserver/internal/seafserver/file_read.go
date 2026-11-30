@@ -20,7 +20,7 @@ func (r *Reader) dirIDByPath(ctx context.Context, args []json.RawMessage) (any, 
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errInternal, "Get repo error")
+		return nil, sqliteReadRPCError(err, rpcError(errInternal, "Get repo error"))
 	}
 	dir, rpcErr := r.directoryByPath(repo, repo.RootID, formatPath(*path))
 	if rpcErr != nil {
@@ -46,7 +46,7 @@ func (r *Reader) direntByPath(ctx context.Context, args []json.RawMessage) (any,
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errInternal, "Get repo error")
+		return nil, sqliteReadRPCError(err, rpcError(errInternal, "Get repo error"))
 	}
 	slash := strings.LastIndexByte(formatted, '/')
 	dir, rpcErr := r.directoryByPath(repo, repo.RootID, formatted[:slash])
@@ -74,7 +74,7 @@ func (r *Reader) commitList(config *ServerConfig) searpc.Handler {
 		}
 		repo, err := r.Repo(ctx, *repoID)
 		if err != nil {
-			return nil, rpcError(501, "No such repository")
+			return nil, sqliteReadRPCError(err, rpcError(501, "No such repository"))
 		}
 		head, err := r.Commit(*repoID, repo.HeadCommitID)
 		if err != nil {

@@ -111,8 +111,12 @@ func (r *Reader) StartRepoTrashExpiry(ctx context.Context, db *sql.DB, config *S
 	if days <= 0 || int64(days) > math.MaxInt64/int64(oneDay) {
 		days = 1
 	}
+	return r.startRepoTrashExpiry(ctx, db, config, time.Duration(days)*oneDay)
+}
+
+func (r *Reader) startRepoTrashExpiry(ctx context.Context, db *sql.DB, config *ServerConfig, interval time.Duration) func() {
 	ctx, cancel := context.WithCancel(ctx)
-	ticker := time.NewTicker(time.Duration(days) * oneDay)
+	ticker := time.NewTicker(interval)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

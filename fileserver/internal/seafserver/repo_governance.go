@@ -36,7 +36,7 @@ func (r *Reader) editRepo(ctx context.Context, db *sql.DB, args []json.RawMessag
 	for range maxFileWriteRetries {
 		repo, err := r.Repo(ctx, *id)
 		if err != nil {
-			return -1, rpcError(errBadArgs, "No such library")
+			return -1, sqliteReadRPCError(err, rpcError(errBadArgs, "No such library"))
 		}
 		parent, err := r.Commit(repo.ID, repo.HeadCommitID)
 		if err != nil {

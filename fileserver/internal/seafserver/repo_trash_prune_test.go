@@ -85,3 +85,48 @@ func TestEmptyTrashRollsBackAllMarksWhenMetadataDeleteFails(t *testing.T) {
 		t.Fatalf("retry left inconsistent trash: %d trashed, %d marked, %v", trashed, marked, err)
 	}
 }
+
+func TestRepoTrashExpiryProcessesTickAndStops(t *testing.T) {
+	db, dir := openFileWriteFixture(t)
+	reader := NewReader(db, dir)
+	const expired = "33333333-3333-4333-8333-333333333333"
+	if _, err := db.Exec(`INSERT INTO RepoTrash (repo_id, head_id, del_time) VALUES (?, ?, ?)`,
+		expired, emptyObjectID, time.Now().Add(-31*oneDay).Unix()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stop := reader.startRepoTrashExpiry(ctx, db, NewServerConfig(db, nil), 10*time.Millisecond)
+	probe := time.NewTicker(10 * time.Millisecond)
+	defer probe.Stop()
+	for {
+		var trashed, marked int
+		err := db.QueryRowContext(ctx, `SELECT
+			(SELECT COUNT(*) FROM RepoTrash WHERE repo_id = ?),
+			(SELECT COUNT(*) FROM GarbageRepos WHERE repo_id = ?)`, expired, expired).Scan(&trashed, &marked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if trashed == 0 && marked == 1 {
+			break
+		}
+		select {
+		case <-probe.C:
+		case <-ctx.Done():
+			t.Fatal("background expiry did not process the trashed repository")
+		}
+	}
+
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("background expiry did not stop on cancellation")
+	}
+}

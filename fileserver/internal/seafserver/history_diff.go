@@ -31,7 +31,7 @@ func (r *Reader) commitDiff(ctx context.Context, args []json.RawMessage) (any, *
 	}
 	repo, err := r.Repo(ctx, *repoID)
 	if err != nil {
-		return nil, rpcError(errBadArgs, "No such repository")
+		return nil, sqliteReadRPCError(err, rpcError(errBadArgs, "No such repository"))
 	}
 	newer, err := r.resolveDiffCommit(ctx, *repoID, *newID)
 	if err != nil {

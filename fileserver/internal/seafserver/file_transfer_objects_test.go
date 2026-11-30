@@ -2,12 +2,15 @@ package seafserver
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/haiwen/seafile-server/fileserver/fsmgr"
 	"github.com/haiwen/seafile-server/fileserver/repomgr"
 )
 
@@ -57,5 +60,47 @@ func TestTransferUsesUnexpiredKeysForTheRequestUser(t *testing.T) {
 	unlocked.clearKeys()
 	if key, _ := passwords.copyKey(target.ID, owner); !bytes.Equal(key, targetKey) {
 		t.Fatal("clearing the transfer keys changed the shared credential cache")
+	}
+}
+
+func TestPlaintextTransferRejectsCorruptBlocks(t *testing.T) {
+	const good = "original"
+	checksum := sha1.Sum([]byte(good))
+	id := hex.EncodeToString(checksum[:])
+	file, err := fsmgr.NewSeafile(1, int64(len(good)), []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, source, destination string
+	}{
+		{"source is corrupt", "corrupt!", ""},
+		{"target is corrupt", good, "corrupt!"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := NewReader(nil, t.TempDir())
+			const from, to = "source", "destination"
+			if err := reader.blocks.Write(from, id, strings.NewReader(tc.source), true); err != nil {
+				t.Fatal(err)
+			}
+			if tc.destination != "" {
+				if err := reader.blocks.Write(to, id, strings.NewReader(tc.destination), true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			transfer := libraryCopy{
+				ctx:  context.Background(),
+				from: &fileTree{repo: &repomgr.Repo{StoreID: from}, reader: reader},
+				to:   &fileTree{repo: &repomgr.Repo{StoreID: to}, reader: reader},
+			}
+			if _, err := transfer.copyFile(file); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+				t.Fatalf("copy of corrupt block returned %v", err)
+			}
+			if tc.destination == "" {
+				if present, err := reader.blocks.Exists(to, id); !os.IsNotExist(err) || present {
+					t.Fatalf("failed copy published block: present=%v err=%v", present, err)
+				}
+			}
+		})
 	}
 }

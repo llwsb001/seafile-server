@@ -3,6 +3,8 @@
 package objstore
 
 import (
+	"crypto/sha1"
+	"fmt"
 	"io"
 )
 
@@ -65,6 +67,32 @@ func (s *ObjectStore) Copy(srcRepo, dstRepo, objID string) error {
 		writer.CloseWithError(s.Read(srcRepo, objID, writer))
 	}()
 	return s.Write(dstRepo, objID, reader, true)
+}
+
+// VerifySHA1 checks the stored bytes of a content-addressed block.
+func (s *ObjectStore) VerifySHA1(repoID, objID string) error {
+	return s.readSHA1(repoID, objID, io.Discard)
+}
+
+// CopySHA1 streams a block to another store and verifies it before publication.
+func (s *ObjectStore) CopySHA1(srcRepo, dstRepo, objID string) error {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	go func() {
+		writer.CloseWithError(s.readSHA1(srcRepo, objID, writer))
+	}()
+	return s.Write(dstRepo, objID, reader, true)
+}
+
+func (s *ObjectStore) readSHA1(repoID, objID string, dest io.Writer) error {
+	hash := sha1.New()
+	if err := s.Read(repoID, objID, io.MultiWriter(dest, hash)); err != nil {
+		return err
+	}
+	if fmt.Sprintf("%x", hash.Sum(nil)) != objID {
+		return fmt.Errorf("block %s in store %s checksum mismatch", objID, repoID)
+	}
+	return nil
 }
 
 // Check whether object exists.

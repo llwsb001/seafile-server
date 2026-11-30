@@ -63,6 +63,15 @@ func (w *fileWriter) moveBetweenLibraries(ctx context.Context, values []string, 
 		seen[name] = true
 	}
 	move.replace = intArgument(args, 6) > 0
+	if move.replace {
+		clear(seen)
+		for _, target := range move.targets {
+			if seen[target] {
+				return nil, rpcError(errBadArgs, "Duplicate target filename")
+			}
+			seen[target] = true
+		}
+	}
 	trees, rpcErr := w.moveTrees(ctx, move)
 	if rpcErr != nil {
 		return nil, rpcErr

@@ -2,6 +2,7 @@ package seafserver
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/haiwen/seafile-server/fileserver/searpc"
@@ -50,7 +51,20 @@ func TestCrossLibraryMovePublishesBothHeadsOrNeither(t *testing.T) {
 	if rpcErr := writer.runCrossMove(ctx, denied, nil); rpcErr == nil || rpcErr.Code != errRepoAuth {
 		t.Fatalf("cross-library move to a read-only share returned %v", rpcErr)
 	}
+	if _, rpcErr := handlers["seafile_post_empty_file"](ctx, fileWriteRPCArgs(t, source, "/", "other.txt", owner)); rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
 	oldSource, oldTarget := head(source), head(target)
+	args := fileWriteRPCArgs(t, source, "/", `["transfer.txt","other.txt"]`, target, "/",
+		`["same.txt","same.txt"]`, "", owner, "", "")
+	args[6], args[8], args[9] = json.RawMessage("1"), json.RawMessage("0"), json.RawMessage("1")
+	if _, rpcErr := handlers["seafile_move_file"](ctx, args); rpcErr == nil ||
+		rpcErr.Code != errBadArgs || rpcErr.Message != "Duplicate target filename" {
+		t.Fatalf("duplicate destination returned %v", rpcErr)
+	}
+	if head(source) != oldSource || head(target) != oldTarget {
+		t.Fatal("duplicate destination changed a library head")
+	}
 	if _, err := db.Exec(`CREATE TABLE MoveWriteFault (repo_id TEXT);
 		CREATE TRIGGER fail_source_move BEFORE UPDATE OF commit_id ON Branch
 		WHEN NEW.repo_id IN (SELECT repo_id FROM MoveWriteFault)

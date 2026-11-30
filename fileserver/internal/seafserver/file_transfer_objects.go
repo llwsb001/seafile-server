@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/haiwen/seafile-server/fileserver/fsmgr"
 	"github.com/haiwen/seafile-server/fileserver/internal/repocrypt"
@@ -55,14 +56,21 @@ func (c *libraryCopy) copyFile(file *fsmgr.Seafile) (string, error) {
 		if err := c.ctx.Err(); err != nil {
 			return "", err
 		}
-		if exists, err := c.to.reader.blocks.Exists(toStore, id); err == nil && exists {
+		exists, err := c.to.reader.blocks.Exists(toStore, id)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if exists {
+			if err := c.to.reader.blocks.VerifySHA1(toStore, id); err != nil {
+				return "", err
+			}
 			// A previous transfer can leave a block in place after a failed directory sync.
 			if err := c.to.reader.blocks.Sync(toStore, id); err != nil {
 				return "", err
 			}
 			continue
 		}
-		if err := c.from.reader.blocks.Copy(fromStore, toStore, id); err != nil {
+		if err := c.from.reader.blocks.CopySHA1(fromStore, toStore, id); err != nil {
 			return "", err
 		}
 	}

@@ -32,16 +32,25 @@ func SetRepoAccessPropertyRPC(db *sql.DB) searpc.Handler {
 		if property == nil || (*property != "public" && *property != "own" && *property != "private") {
 			return -1, rpcError(errBadArgs, "Wrong access property")
 		}
-		result, err := db.ExecContext(ctx, `INSERT INTO WebAP (repo_id, access_property) VALUES (?, ?)
-			ON CONFLICT (repo_id) DO UPDATE SET access_property = excluded.access_property
-			WHERE WebAP.access_property IS NOT NULL`, id, *property)
+		updated, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
+			var current sql.NullString
+			err := conn.QueryRowContext(ctx, "SELECT access_property FROM WebAP WHERE repo_id=?", id).Scan(&current)
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+				_, err = conn.ExecContext(ctx, "INSERT INTO WebAP (repo_id,access_property) VALUES (?,?)", id, *property)
+			case err != nil || !current.Valid:
+				return false, err
+			default:
+				_, err = conn.ExecContext(ctx, "UPDATE WebAP SET access_property=? WHERE repo_id=?", *property, id)
+			}
+			return err == nil, err
+		})
 		if err != nil {
 			log.Printf("set repo access property %s: %v", id, err)
 			return -1, rpcError(errGeneral, "Internal server error")
 		}
 		// In C a stored NULL follows the INSERT path and encounters the unique key.
-		rows, err := result.RowsAffected()
-		if err != nil || rows == 0 {
+		if !updated {
 			return -1, rpcError(errGeneral, "Internal server error")
 		}
 		return 0, nil

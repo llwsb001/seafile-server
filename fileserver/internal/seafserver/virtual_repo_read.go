@@ -18,11 +18,11 @@ func (r *Reader) getVirtualRepo(ctx context.Context, args []json.RawMessage) (an
 		return nil, nil
 	}
 
-	query := "SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND path = ?"
+	query := "SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND hex(path) = hex(?)"
 	values := []any{*origin, formatPath(*path)}
 	if owner != nil {
 		query = `SELECT o.repo_id FROM RepoOwner o JOIN VirtualRepo v ON o.repo_id = v.repo_id
-			WHERE v.origin_repo = ? AND v.path = ? AND o.owner_id = ?`
+			WHERE v.origin_repo = ? AND hex(v.path) = hex(?) AND o.owner_id = ?`
 		values = append(values, *owner)
 	}
 	var repoID string

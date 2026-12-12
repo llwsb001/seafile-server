@@ -22,6 +22,7 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/blockmgr"
 	"github.com/haiwen/seafile-server/fileserver/commitmgr"
 	"github.com/haiwen/seafile-server/fileserver/fsmgr"
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 	"github.com/haiwen/seafile-server/fileserver/metrics"
 	"github.com/haiwen/seafile-server/fileserver/option"
@@ -54,7 +55,7 @@ func init() {
 	flag.StringVar(&logFile, "l", "", "log file path")
 	flag.StringVar(&rpcPipePath, "p", "", "rpc pipe path")
 	flag.StringVar(&pidFilePath, "P", "", "pid file path")
-	flag.BoolVar(&testConfig, "t", false, "validate the SQLite configuration without starting the fileserver")
+	flag.BoolVar(&testConfig, "t", false, "validate the database configuration without starting the fileserver")
 
 	env := os.Getenv("SEAFILE_LOG_TO_STDOUT")
 	if env == "true" {
@@ -136,9 +137,6 @@ func runFileServer(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load database configuration: %w", err)
 	}
-	if testConfig && dbOptions.DBEngine != "sqlite" {
-		return errors.New("fileserver configuration check requires database type sqlite")
-	}
 
 	startup, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -151,7 +149,14 @@ func runFileServer(ctx context.Context) error {
 	if testConfig {
 		return nil
 	}
-	if err := rpcClientInit(startup, dbOptions.DBEngine == "sqlite"); err != nil {
+	if dbOptions.DBEngine == "mysql" && option.UsesGoCore() {
+		lock, err := dbutil.LockDataDir(absDataDir, false)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
+	if err := rpcClientInit(startup, option.UsesGoCore()); err != nil {
 		return err
 	}
 	cancel()
@@ -326,7 +331,7 @@ func newHTTPRouter() *mux.Router {
 	r.Handle("/update-aj/{.*}", uploadHTTPHandler(updateAjaxCB))
 	r.Handle("/upload-blks-api/{.*}", uploadHTTPHandler(uploadBlksAPICB))
 	r.Handle("/upload-raw-blks-api/{.*}", uploadHTTPHandler(uploadRawBlksAPICB))
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		r.Handle("/update-blks-api/{.*}", uploadHTTPHandler(updateBlksAPICB))
 		r.HandleFunc("/upload_progress", uploadProgressCB)
 		r.HandleFunc("/idx_progress", indexProgressCB)

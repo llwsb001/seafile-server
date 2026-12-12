@@ -20,7 +20,7 @@ func SetRepoOwnerRPC(db *sql.DB, cloudMode bool) searpc.Handler {
 		if !validRepoID(*id) {
 			return -1, rpcError(errBadArgs, "Invalid repo id")
 		}
-		_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+		_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 			var oldOwner sql.NullString
 			err := conn.QueryRowContext(ctx, "SELECT owner_id FROM RepoOwner WHERE repo_id = ?", *id).Scan(&oldOwner)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -47,7 +47,7 @@ func SetRepoOwnerRPC(db *sql.DB, cloudMode bool) searpc.Handler {
 	}
 }
 
-func cleanTransferredRepo(ctx context.Context, conn *sql.Conn, repoID string, cloudMode bool) error {
+func cleanTransferredRepo(ctx context.Context, conn *writeConn, repoID string, cloudMode bool) error {
 	const children = `SELECT repo_id FROM VirtualRepo WHERE origin_repo = ?`
 	shares := []string{"SharedRepo", "RepoGroup"}
 	if !cloudMode {

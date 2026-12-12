@@ -17,7 +17,7 @@ const sqliteCredentialMergeMessage = "Merged files with the current library pass
 var sqliteCredentialCommitMu sync.Mutex
 
 func newFileServerCommit(repo *repomgr.Repo, parent *commitmgr.Commit, root, user, desc string) *commitmgr.Commit {
-	if option.DBType != "sqlite" {
+	if !option.UsesGoCore() {
 		commit := commitmgr.NewCommit(repo.ID, parent.CommitID, root, user, desc)
 		repomgr.RepoToCommit(repo, commit)
 		return commit

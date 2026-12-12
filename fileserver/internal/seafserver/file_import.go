@@ -2,7 +2,6 @@ package seafserver
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,7 +236,7 @@ func (w *fileWriter) publishStagedImport(ctx context.Context, tree *fileTree, de
 		return "", err
 	}
 	var id string
-	_, err = withSQLiteWrite(ctx, w.db, func(conn *sql.Conn) (bool, error) {
+	_, err = withWrite(ctx, w.db, func(conn *writeConn) (bool, error) {
 		for timestamp := tree.now; ; timestamp++ {
 			if err := ctx.Err(); err != nil {
 				return false, err

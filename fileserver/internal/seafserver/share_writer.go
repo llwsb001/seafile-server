@@ -51,8 +51,8 @@ func validSharePermission(permission string) bool {
 
 const insertPersonalShareSQL = `
 INSERT INTO SharedRepo (repo_id, from_email, to_email, permission)
-SELECT ?1, ?2, ?3, ?4
- WHERE NOT EXISTS (SELECT 1 FROM SharedRepo WHERE repo_id = ?1 AND from_email = ?2 AND to_email = ?3)`
+SELECT ?, ?, ?, ?
+ WHERE NOT EXISTS (SELECT 1 FROM SharedRepo WHERE repo_id = ? AND from_email = ? AND to_email = ?)`
 
 const insertGroupShareSQL = "INSERT INTO RepoGroup (repo_id, group_id, user_name, permission) VALUES (?, ?, ?, ?)"
 
@@ -69,7 +69,7 @@ func (s *ShareWriter) write(ctx context.Context, repoID string, failed *searpc.R
 }
 
 func (s *ShareWriter) exec(ctx context.Context, repoID, query string, args ...any) (bool, error) {
-	return withSQLiteWrite(ctx, s.db, func(conn *sql.Conn) (bool, error) {
+	return withWrite(ctx, s.db, func(conn *writeConn) (bool, error) {
 		const scope = `
 SELECT EXISTS (SELECT 1 FROM Repo WHERE repo_id = ?)
    AND NOT EXISTS (SELECT 1 FROM VirtualRepo WHERE repo_id = ?)`
@@ -97,7 +97,7 @@ func (s *ShareWriter) addShare(ctx context.Context, args []json.RawMessage) (any
 	if !validSharePermission(*permission) {
 		return invalidShareArguments("Invalid permission parameter")
 	}
-	return s.write(ctx, *repoID, nil, insertPersonalShareSQL, *repoID, asciiLower(*from), asciiLower(*to), *permission)
+	return s.write(ctx, *repoID, nil, insertPersonalShareSQL, *repoID, asciiLower(*from), asciiLower(*to), *permission, *repoID, asciiLower(*from), asciiLower(*to))
 }
 
 func (s *ShareWriter) setSharePermission(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {

@@ -64,7 +64,7 @@ func (r *Reader) EnsureSystemDefaultRepo(ctx context.Context, db *sql.DB, quota 
 		return fmt.Errorf("write template commit: %w", err)
 	}
 
-	_, err = withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err = withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		exists, err := r.hasSystemDefaultRepo(ctx, conn)
 		if exists || err != nil {
 			return false, err

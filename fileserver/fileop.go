@@ -858,7 +858,7 @@ func doBlock(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, fileI
 
 func accessZipCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	parts := strings.Split(r.URL.Path[1:], "/")
-	if len(parts) < 2 || (option.DBType == "sqlite" && len(parts) != 2) {
+	if len(parts) < 2 || (option.UsesGoCore() && len(parts) != 2) {
 		msg := "Invalid URL"
 		return &appError{nil, msg, http.StatusBadRequest}
 	}
@@ -866,7 +866,7 @@ func accessZipCB(rsp http.ResponseWriter, r *http.Request) *appError {
 
 	accessInfo, err := parseWebaccessInfo(token)
 	if err != nil {
-		if option.DBType == "sqlite" && err.Code == http.StatusForbidden {
+		if option.UsesGoCore() && err.Code == http.StatusForbidden {
 			err.Message += "\n"
 		}
 		return err
@@ -883,7 +883,7 @@ func accessZipCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return &appError{nil, msg, http.StatusForbidden}
 	}
 
-	if option.DBType == "sqlite" {
+	if option.UsesGoCore() {
 		return downloadPreparedZIP(rsp, r, token, accessInfo)
 	}
 
@@ -1237,7 +1237,7 @@ func doUpload(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 			mtimes[i] = t.Unix()
 		}
 	}
-	if repomgr.UsesSQLite() && fsm.rstart < 0 {
+	if repomgr.UsesGoCore() && fsm.rstart < 0 {
 		// C prepends each multipart file. Keep all metadata in that order.
 		slices.Reverse(fsm.fileNames)
 		slices.Reverse(fsm.fileHeaders)
@@ -1321,7 +1321,7 @@ func writeBlockDataToTmpFile(r *http.Request, fsm *recvData, formFiles map[strin
 	}
 
 	handler := fileHeaders[0]
-	if repomgr.UsesSQLite() && handler.Size != fsm.rend-fsm.rstart+1 {
+	if repomgr.UsesGoCore() && handler.Size != fsm.rend-fsm.rstart+1 {
 		return &appError{nil, "Invalid Seafile-Content-Range", http.StatusBadRequest}
 	}
 	file, err := handler.Open()
@@ -1689,7 +1689,7 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 	fsm.fsize = -1
 
 	ranges := r.Header.Get("Content-Range")
-	if ranges != "" && !parseContentRange(ranges, fsm) && repomgr.UsesSQLite() {
+	if ranges != "" && !parseContentRange(ranges, fsm) && repomgr.UsesGoCore() {
 		return nil, &appError{nil, "Invalid Seafile-Content-Range", http.StatusBadRequest}
 	}
 
@@ -2057,8 +2057,13 @@ func fastForwardOrMerge(user, token string, repo *repomgr.Repo, base, newCommit 
 	}
 	var lastGCID string
 	if checkGC {
-		lastGCID, _ = repomgr.GetLastGCID(repo.ID, token)
-		repomgr.RemoveLastGCID(repo.ID, token)
+		lastGCID, err = repomgr.GetLastGCID(repo.ID, token)
+		if err != nil {
+			return err
+		}
+		if !repomgr.UsesGoCore() {
+			repomgr.RemoveLastGCID(repo.ID, token)
+		}
 	}
 	for {
 		retry, err := genCommitNeedRetry(repo, base, newCommit, newCommit.RootID, user, true, nil, lastGCID, checkGC)
@@ -2072,7 +2077,7 @@ func fastForwardOrMerge(user, token string, repo *repomgr.Repo, base, newCommit 
 		if retryCnt < 3 {
 			random := rand.Intn(10) + 1
 			time.Sleep(time.Duration(random*100) * time.Millisecond)
-			if repomgr.UsesSQLite() {
+			if repomgr.UsesGoCore() {
 				repo = repomgr.Get(repo.ID)
 				if repo == nil {
 					return fmt.Errorf("failed to reload repository %s", newCommit.RepoID)
@@ -2083,6 +2088,9 @@ func fastForwardOrMerge(user, token string, repo *repomgr.Repo, base, newCommit 
 			err = fmt.Errorf("stop updating repo %s after 3 retries", repo.ID)
 			return err
 		}
+	}
+	if checkGC && repomgr.UsesGoCore() {
+		return repomgr.RemoveLastGCIDIfMatches(repo.ID, token, lastGCID)
 	}
 	return nil
 }
@@ -2098,8 +2106,8 @@ func genCommitNeedRetry(repo *repomgr.Repo, base *commitmgr.Commit, commit *comm
 		return false, err
 	}
 
-	sqlite := repomgr.UsesSQLite()
-	repeated := sqlite && (commit.CommitID == currentHead.CommitID ||
+	usesGoCore := repomgr.UsesGoCore()
+	repeated := usesGoCore && (commit.CommitID == currentHead.CommitID ||
 		(currentHead.Desc == sqliteCredentialMergeMessage && currentHead.SecondParentID.ValueOrZero() == commit.CommitID))
 	if repeated {
 		mergedCommit = currentHead
@@ -2140,7 +2148,7 @@ func genCommitNeedRetry(repo *repomgr.Repo, base *commitmgr.Commit, commit *comm
 			err := fmt.Errorf("failed to add commit: %v", err)
 			return false, err
 		}
-	} else if sqlite && currentHead.Encrypted == "true" && !sameCommitEncryption(currentHead, commit) {
+	} else if usesGoCore && currentHead.Encrypted == "true" && !sameCommitEncryption(currentHead, commit) {
 		// Older clients can upload the current tree with the previous password
 		// wrapper. Accept their content and retain the server's credentials.
 		mergedCommit, err = mergeSQLiteCredentialCommit(repo, currentHead, commit, user)
@@ -2157,7 +2165,7 @@ func genCommitNeedRetry(repo *repomgr.Repo, base *commitmgr.Commit, commit *comm
 		return false, err
 	}
 	if err != nil {
-		if repomgr.UsesSQLite() && !errors.Is(err, seafserver.ErrSQLiteBranchChanged) {
+		if repomgr.UsesGoCore() && !errors.Is(err, seafserver.ErrSQLiteBranchChanged) {
 			return false, err
 		}
 		return true, nil
@@ -2184,7 +2192,7 @@ func genMergeDesc(repo *repomgr.Repo, mergedRoot, p1Root, p2Root string) string 
 func updateBranch(repoID, originRepoID, newCommitID, oldCommitID, secondParentID string, checkGC bool, lastGCID string) (gcConflict bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
 	defer cancel()
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		commit, err := commitmgr.Load(repoID, newCommitID)
 		if err != nil {
 			return false, fmt.Errorf("load branch commit from storage: %w", err)
@@ -2192,7 +2200,14 @@ func updateBranch(repoID, originRepoID, newCommitID, oldCommitID, secondParentID
 		if commit.RepoID != repoID || commit.CommitID != newCommitID {
 			return false, errors.New("branch commit does not match its storage reference")
 		}
-		advanced, err := seafserver.PublishSQLiteBranch(ctx, seafileDB, oldCommitID, commit)
+		var generation *string
+		if checkGC {
+			generation = &lastGCID
+		}
+		advanced, err := seafserver.PublishBranch(ctx, seafileDB, oldCommitID, commit, originRepoID, generation)
+		if errors.Is(err, seafserver.ErrGCChanged) {
+			return true, ErrGCConflict
+		}
 		if advanced {
 			publishBranchUpdate(repoID, newCommitID, secondParentID, false)
 		}
@@ -2923,7 +2938,7 @@ func updateDir(repoID, dirPath, newDirID, user, headID string) (string, error) {
 			err := fmt.Errorf("failed to generate new commit: %v", err)
 			return "", err
 		}
-		if repomgr.UsesSQLite() {
+		if repomgr.UsesGoCore() {
 			go updateSizePool.AddTask(repoID)
 		}
 		return newCommitID, nil
@@ -3559,12 +3574,12 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 	}
 
 	commitOnlyStr, ok := r.Form["commitonly"]
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		commitOnlyStr, ok = r.URL.Query()["commitonly"]
 	}
 	if !ok || len(commitOnlyStr) == 0 {
 		msg := "Only commit supported.\n"
-		if repomgr.UsesSQLite() {
+		if repomgr.UsesGoCore() {
 			msg = "Only commit suppported.\n"
 		}
 		return &appError{nil, msg, http.StatusBadRequest}
@@ -3585,7 +3600,7 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 		return appErr
 	}
 	_, ok = r.Form["ret-json"]
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		ok = r.URL.Query().Has("ret-json")
 	}
 	if ok {
@@ -3698,7 +3713,7 @@ func checkQuotaBeforeCommitBlocks(storeID string, blockIDs []string) *appError {
 	for _, blkID := range blockIDs {
 		size, err := blockmgr.Stat(storeID, blkID)
 		if err != nil {
-			if repomgr.UsesSQLite() && errors.Is(err, os.ErrNotExist) {
+			if repomgr.UsesGoCore() && errors.Is(err, os.ErrNotExist) {
 				return &appError{nil, "Out of quota.\n", seafHTTPResNoQuota}
 			}
 			err := fmt.Errorf("failed to stat block %s in store %s: %v", blkID, storeID, err)

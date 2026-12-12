@@ -31,7 +31,7 @@ func (r *Reader) createVirtualRepo(ctx context.Context, db *sql.DB, args []json.
 
 	var repoID string
 	var rpcErr *searpc.RPCError
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		repoID, rpcErr = r.createVirtualRepoInTx(ctx, conn, *origin, *path, *name, *description, password)
 		return rpcErr == nil, nil
 	})
@@ -48,7 +48,7 @@ func (r *Reader) createVirtualRepo(ctx context.Context, db *sql.DB, args []json.
 // createVirtualRepoInTx serializes lookup and publication in the caller's
 // SQLite write transaction. The filesystem object is written before any row
 // is added. A caller that also writes a share must commit both together.
-func (r *Reader) createVirtualRepoInTx(ctx context.Context, conn *sql.Conn, repoID, path, name, description, password string) (string, *searpc.RPCError) {
+func (r *Reader) createVirtualRepoInTx(ctx context.Context, conn *writeConn, repoID, path, name, description, password string) (string, *searpc.RPCError) {
 	path = formatPath(path)
 	if path == "/" {
 		return "", rpcError(errGeneral, "Invalid path")
@@ -147,7 +147,7 @@ func (r *Reader) createVirtualRepoInTx(ctx context.Context, conn *sql.Conn, repo
 	return commit.RepoID, nil
 }
 
-func virtualRepoLocation(ctx context.Context, conn *sql.Conn, repoID, path string) (string, string, error) {
+func virtualRepoLocation(ctx context.Context, conn *writeConn, repoID, path string) (string, string, error) {
 	path = formatPath(path)
 	var origin, prefix string
 	const query = "SELECT origin_repo, path FROM VirtualRepo WHERE repo_id = ?"
@@ -161,18 +161,18 @@ func virtualRepoLocation(ctx context.Context, conn *sql.Conn, repoID, path strin
 	return origin, prefix + path, nil
 }
 
-func lookupVirtualRepo(ctx context.Context, conn *sql.Conn, origin, path string) (string, error) {
+func lookupVirtualRepo(ctx context.Context, conn *writeConn, origin, path string) (string, error) {
 	var id string
-	const query = "SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND path = ?"
+	const query = "SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND hex(path) = hex(?)"
 	err := conn.QueryRowContext(ctx, query, origin, path).Scan(&id)
 	return id, err
 }
 
 // DeleteSQLiteVirtualRepo removes a missing view and its metadata as one unit.
 func DeleteSQLiteVirtualRepo(ctx context.Context, db *sql.DB, info *repomgr.VRepoInfo, cloudMode bool) error {
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		deleted, err := conn.ExecContext(ctx, `DELETE FROM VirtualRepo WHERE repo_id = ? AND origin_repo = ?
-			AND path = ? AND base_commit = ?`, info.RepoID, info.OriginRepoID, info.Path, info.BaseCommitID)
+			AND hex(path) = hex(?) AND base_commit = ?`, info.RepoID, info.OriginRepoID, info.Path, info.BaseCommitID)
 		if err != nil {
 			return false, err
 		}
@@ -193,7 +193,7 @@ func DeleteSQLiteVirtualRepo(ctx context.Context, db *sql.DB, info *repomgr.VRep
 				return false, err
 			}
 		}
-		_, err = conn.ExecContext(ctx, "INSERT OR IGNORE INTO GarbageRepos (repo_id) VALUES (?)", info.RepoID)
+		_, err = conn.ExecContext(ctx, "INSERT INTO GarbageRepos (repo_id) VALUES (?)"+conn.upsert(), info.RepoID)
 		return err == nil, err
 	})
 	return err

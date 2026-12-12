@@ -2,15 +2,12 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
-	"github.com/go-sql-driver/mysql"
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 	"github.com/haiwen/seafile-server/fileserver/option"
 )
@@ -19,19 +16,21 @@ func openDatabases(ctx context.Context, config *option.DBOption) (*sql.DB, *sql.
 	if config.DBEngine == "sqlite" {
 		return openSQLiteDatabases(ctx, absDataDir, ccnetDir)
 	}
-	if config.UseTLS && !config.SkipVerify {
-		if err := registerCA(config.CaPath); err != nil {
-			return nil, nil, err
-		}
-	}
-	ccnet, err := openMySQLDatabase(config, config.CcnetDbName)
+	ccnet, err := dbutil.OpenMySQL(ctx, config, config.CcnetDbName, false)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open ccnet database: %w", err)
+		return nil, nil, err
 	}
-	core, err := openMySQLDatabase(config, config.SeafileDbName)
+	core, err := dbutil.OpenMySQL(ctx, config, config.SeafileDbName, false)
 	if err != nil {
 		ccnet.Close()
-		return nil, nil, fmt.Errorf("open seafile database: %w", err)
+		return nil, nil, err
+	}
+	if option.UsesGoCore() {
+		if err := dbutil.Verify(ctx, core, ccnet); err != nil {
+			core.Close()
+			ccnet.Close()
+			return nil, nil, err
+		}
 	}
 	return core, ccnet, nil
 }
@@ -79,39 +78,4 @@ func verifySQLiteDatabase(ctx context.Context, db *sql.DB, path, query string) e
 		return fmt.Errorf("verify SQLite database %q: %w", path, err)
 	}
 	return rows.Close()
-}
-
-func openMySQLDatabase(config *option.DBOption, name string) (*sql.DB, error) {
-	tlsMode := fmt.Sprintf("%t", config.UseTLS)
-	if config.UseTLS {
-		tlsMode = "custom"
-		if config.SkipVerify {
-			tlsMode = "skip-verify"
-		}
-	}
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?tls=%s&readTimeout=60s&writeTimeout=60s",
-		config.User, config.Password, config.Host, config.Port, name, tlsMode)
-	if config.Charset != "" {
-		dsn += "&charset=" + config.Charset
-	}
-	db, err := sql.Open("mysql", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetConnMaxLifetime(5 * time.Minute)
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(8)
-	return db, nil
-}
-
-func registerCA(path string) error {
-	pem, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read database CA: %w", err)
-	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(pem) {
-		return fmt.Errorf("failed to append database CA PEM")
-	}
-	return mysql.RegisterTLSConfig("custom", &tls.Config{RootCAs: roots})
 }

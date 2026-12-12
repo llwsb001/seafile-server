@@ -119,7 +119,7 @@ func (w *fileWriter) publishCopy(ctx context.Context, from, to *fileTree, desc s
 	if err != nil {
 		return err
 	}
-	return w.publishTransfer(ctx, task, func(conn *sql.Conn) (bool, error) {
+	return w.publishTransfer(ctx, task, func(conn *writeConn) (bool, error) {
 		if from != to {
 			var head string
 			err := conn.QueryRowContext(ctx, "SELECT commit_id FROM Branch WHERE repo_id = ? AND name = 'master'",

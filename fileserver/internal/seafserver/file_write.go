@@ -164,7 +164,7 @@ func (w *fileWriter) publish(ctx context.Context, tree *fileTree, description st
 }
 
 func (w *fileWriter) publishStagedFileWrite(ctx context.Context, oldHead string, commit *commitmgr.Commit) error {
-	_, err := withSQLiteWrite(ctx, w.db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, w.db, func(conn *writeConn) (bool, error) {
 		return publishFileWrite(ctx, conn, oldHead, commit)
 	})
 	return err

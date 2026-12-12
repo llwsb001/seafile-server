@@ -31,7 +31,7 @@ type CheckOptions struct {
 // and explicit repair option are required to replace damaged entries.
 func (s *Store) Check(ctx context.Context, opts CheckOptions, output io.Writer) error {
 	if opts.Repair && !s.write {
-		return errors.New("repair requires a writable SQLite store")
+		return errors.New("repair requires a writable store")
 	}
 	ids := opts.RepoIDs
 	if opts.Prefix != nil || len(ids) == 0 {

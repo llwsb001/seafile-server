@@ -66,7 +66,7 @@ func (r *Reader) listAdminRepos(ctx context.Context, args []json.RawMessage) (an
 		return r.adminRepoRows(ctx, query.String()), nil
 	}
 	query.WriteString(" LIMIT ? OFFSET ?")
-	return r.adminRepoRows(ctx, query.String(), limit, start), nil
+	return r.adminRepoRows(ctx, query.String(), pageLimit(limit), max(start, 0)), nil
 }
 
 func (r *Reader) countAdminRepos(ctx context.Context, _ []json.RawMessage) (any, *searpc.RPCError) {
@@ -94,7 +94,7 @@ func (r *Reader) searchAdminReposByName(ctx context.Context, args []json.RawMess
 		term = *name
 	}
 	const query = adminRepoQuery + `
-WHERE i.name LIKE ? COLLATE NOCASE AND r.repo_id IS NOT NULL AND v.repo_id IS NULL
+WHERE i.name LIKE ? AND r.repo_id IS NOT NULL AND v.repo_id IS NULL
 ORDER BY i.update_time DESC, i.repo_id`
 	return r.adminRepoRows(ctx, query, "%"+term+"%"), nil
 }
@@ -116,7 +116,7 @@ ORDER BY i.update_time DESC, i.repo_id`
 	start, limit := intArgument(args, 1), intArgument(args, 2)
 	if start != -1 || limit != -1 {
 		query += " LIMIT ? OFFSET ?"
-		parameters = append(parameters, limit, start)
+		parameters = append(parameters, pageLimit(limit), max(start, 0))
 	}
 	result := r.adminRepoRows(ctx, query, parameters...)
 	// The RPC returns the C collector's prepended list after SQLite applies the page.

@@ -3,8 +3,10 @@ package repomgr
 import (
 	"database/sql"
 	"fmt"
+	"github.com/haiwen/seafile-server/fileserver/option"
 	"os"
 	"testing"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/haiwen/seafile-server/fileserver/commitmgr"
@@ -57,9 +59,14 @@ func delRepo() {
 }
 
 func TestMain(m *testing.M) {
+	option.DBOpTimeout = 5 * time.Second
 	client = searpc.Init(pipePath, service, 10)
 	repoID = createRepo()
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?tls=%t", user, password, host, port, dbName, useTLS)
+	pass := password
+	if os.Getenv("SEAFILE_GO_MYSQL_TEST") == "1" {
+		pass = os.Getenv("SEAFILE_MYSQL_DB_PASSWORD")
+	}
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?tls=%t", user, pass, host, port, dbName, useTLS)
 	seafDB, err := sql.Open("mysql", dsn)
 	if err != nil {
 		fmt.Printf("Failed to open database: %v", err)

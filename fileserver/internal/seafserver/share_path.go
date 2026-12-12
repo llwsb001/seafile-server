@@ -36,7 +36,7 @@ func (r *Reader) lookupSharedRepoPath(ctx context.Context, identity *Identity, r
 	path = subpath + path
 
 	personalTable, groupTable, orgScope := "SharedRepo", "RepoGroup", ""
-	params := []any{origin, path, user}
+	params := []any{origin, path, path, user}
 	var orgID int
 	if isOrg {
 		orgID, err = r.repoOrg(ctx, origin)
@@ -44,15 +44,15 @@ func (r *Reader) lookupSharedRepoPath(ctx context.Context, identity *Identity, r
 			return nil, err
 		}
 		personalTable, groupTable = "OrgSharedRepo", "OrgGroupRepo"
-		orgScope = " AND sh.org_id = ?4"
+		orgScope = " AND sh.org_id = ?"
 		params = append(params, orgID)
 	}
 	const pathFilter = `
-WHERE v.origin_repo = ?1 AND
-      (?2 = v.path OR substr(?2, 1, length(v.path) + 1) = v.path || '/') AND `
+WHERE v.origin_repo = ? AND
+      (hex(?) = hex(v.path) OR substr(hex(?), 1, length(hex(v.path)) + 2) = hex(v.path || '/')) AND `
 	const closest = " ORDER BY length(v.path) DESC, sh.rowid LIMIT 1"
 	query := "SELECT v.repo_id, v.path, 0 FROM VirtualRepo v JOIN " + personalTable + " sh ON sh.repo_id = v.repo_id " +
-		pathFilter + "sh.to_email = ?3" + orgScope + closest
+		pathFilter + "sh.to_email = ?" + orgScope + closest
 	result, err := r.closestSharedRepoPath(ctx, query, path, params)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return result, err
@@ -70,16 +70,16 @@ WHERE v.origin_repo = ?1 AND
 			return nil, err
 		}
 	}
-	params[2] = encodeGroupIDs(ids)
+	params[3] = encodeGroupIDs(ids)
 	query = "SELECT v.repo_id, v.path, sh.group_id FROM VirtualRepo v JOIN " + groupTable + " sh ON sh.repo_id = v.repo_id " +
-		pathFilter + "sh.group_id IN (SELECT value FROM json_each(?3))" + orgScope + closest
+		pathFilter + "sh.group_id IN (SELECT value FROM json_each(?))" + orgScope + closest
 	return r.closestSharedRepoPath(ctx, query, path, params)
 }
 
 func (r *Reader) closestSharedRepoPath(ctx context.Context, query, path string, args []any) (*string, error) {
 	var repoID, sharedPath string
 	var groupID int
-	if err := r.db.QueryRowContext(ctx, query, args...).Scan(&repoID, &sharedPath, &groupID); err != nil {
+	if err := r.db.QueryRowContext(ctx, readSQL(r.db, query), args...).Scan(&repoID, &sharedPath, &groupID); err != nil {
 		return nil, err
 	}
 	relative := strings.TrimPrefix(path, sharedPath)

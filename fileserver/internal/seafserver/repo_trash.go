@@ -26,7 +26,7 @@ func (r *Reader) RepoTrashWriteRPCHandlers(db *sql.DB, cloudMode bool) map[strin
 			if !validRepoID(*id) {
 				return -1, rpcError(errBadArgs, "Invalid repo id")
 			}
-			_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+			_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 				return r.moveRepoToTrash(ctx, conn, *id, cloudMode)
 			})
 			if err != nil {
@@ -42,7 +42,7 @@ func (r *Reader) RepoTrashWriteRPCHandlers(db *sql.DB, cloudMode bool) map[strin
 	}
 }
 
-func (r *Reader) moveRepoToTrash(ctx context.Context, conn *sql.Conn, id string, cloudMode bool) (bool, error) {
+func (r *Reader) moveRepoToTrash(ctx context.Context, conn *writeConn, id string, cloudMode bool) (bool, error) {
 	var head string
 	err := conn.QueryRowContext(ctx, `SELECT commit_id FROM Branch WHERE repo_id = ? AND name = 'master'`, id).Scan(&head)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -73,13 +73,15 @@ func (r *Reader) moveRepoToTrash(ctx context.Context, conn *sql.Conn, id string,
 	if err != nil {
 		return false, err
 	}
-	var hasQueue bool
-	err = conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema
+	hasQueue := conn.mysql
+	if !hasQueue {
+		err = conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema
 		WHERE type = 'table' AND name = 'GoFileWriteQueue')`).Scan(&hasQueue)
-	if err != nil {
-		return false, err
-	}
+		if err != nil {
+			return false, err
+		}
 
+	}
 	for _, repoID := range append(views, id) {
 		tables := []string{"Repo", "RepoHead", "Branch", "RepoOwner", "SharedRepo", "RepoGroup",
 			"RepoValidSince", "RepoSize", "RepoInfo"}
@@ -94,7 +96,7 @@ func (r *Reader) moveRepoToTrash(ctx context.Context, conn *sql.Conn, id string,
 			tables = append(tables, "RepoHistoryLimit")
 		} else {
 			tables = append(tables, "RepoUserToken")
-			if _, err := conn.ExecContext(ctx, "INSERT OR IGNORE INTO GarbageRepos (repo_id) VALUES (?)", repoID); err != nil {
+			if _, err := conn.ExecContext(ctx, "INSERT INTO GarbageRepos (repo_id) VALUES (?)"+conn.upsert(), repoID); err != nil {
 				return false, err
 			}
 		}
@@ -108,7 +110,7 @@ func (r *Reader) moveRepoToTrash(ctx context.Context, conn *sql.Conn, id string,
 	return err == nil, err
 }
 
-func virtualTrashChildren(ctx context.Context, conn *sql.Conn, id string) ([]string, error) {
+func virtualTrashChildren(ctx context.Context, conn *writeConn, id string) ([]string, error) {
 	rows, err := conn.QueryContext(ctx, "SELECT repo_id FROM VirtualRepo WHERE origin_repo = ?", id)
 	if err != nil {
 		return nil, err
@@ -127,7 +129,7 @@ func virtualTrashChildren(ctx context.Context, conn *sql.Conn, id string) ([]str
 
 func (r *Reader) listTrashRepos(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	start, limit := intArgument(args, 0), intArgument(args, 1)
-	return r.readTrashRepos(ctx, false, selectTrashRepos+" ORDER BY del_time DESC LIMIT ? OFFSET ?", limit, start)
+	return r.readTrashRepos(ctx, false, selectTrashRepos+" ORDER BY del_time DESC LIMIT ? OFFSET ?", pageLimit(limit), max(start, 0))
 }
 
 func (r *Reader) listTrashReposByOwner(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {

@@ -20,7 +20,7 @@ func (r *Reader) restoreTrashRepoRPC(db *sql.DB) searpc.Handler {
 		if !validRepoID(*id) {
 			return -1, rpcError(errBadArgs, "Invalid repo id")
 		}
-		restored, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+		restored, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 			return r.restoreTrashRepo(ctx, conn, *id)
 		})
 		if err != nil {
@@ -34,7 +34,7 @@ func (r *Reader) restoreTrashRepoRPC(db *sql.DB) searpc.Handler {
 	}
 }
 
-func (r *Reader) restoreTrashRepo(ctx context.Context, conn *sql.Conn, id string) (bool, error) {
+func (r *Reader) restoreTrashRepo(ctx context.Context, conn *writeConn, id string) (bool, error) {
 	var name, head, owner sql.NullString
 	var size int64
 	err := conn.QueryRowContext(ctx, `SELECT repo_name, head_id, owner_id, COALESCE(size, 0)
@@ -58,14 +58,14 @@ func (r *Reader) restoreTrashRepo(ctx context.Context, conn *sql.Conn, id string
 		query string
 		args  []any
 	}{
-		{"INSERT INTO Repo (repo_id) VALUES (?) ON CONFLICT (repo_id) DO NOTHING", []any{id}},
-		{"INSERT INTO RepoOwner (repo_id, owner_id) VALUES (?, ?) ON CONFLICT (repo_id) DO NOTHING", []any{id, owner.String}},
+		{"INSERT INTO Repo (repo_id) VALUES (?)" + conn.upsert(), []any{id}},
+		{"INSERT INTO RepoOwner (repo_id, owner_id) VALUES (?, ?)" + conn.upsert(), []any{id, owner.String}},
 		{`INSERT INTO Branch (name, repo_id, commit_id)
 			SELECT 'master', ?, ? WHERE NOT EXISTS (SELECT 1 FROM Branch WHERE repo_id = ?)`, []any{id, head.String, id}},
-		{"INSERT INTO RepoHead (repo_id, branch_name) VALUES (?, 'master') ON CONFLICT (repo_id) DO NOTHING", []any{id}},
-		{"INSERT INTO RepoSize (repo_id, size, head_id) VALUES (?, ?, ?) ON CONFLICT (repo_id) DO NOTHING", []any{id, size, head.String}},
+		{"INSERT INTO RepoHead (repo_id, branch_name) VALUES (?, 'master')" + conn.upsert(), []any{id}},
+		{"INSERT INTO RepoSize (repo_id, size, head_id) VALUES (?, ?, ?)" + conn.upsert(), []any{id, size, head.String}},
 		{`INSERT INTO RepoInfo (repo_id, name, update_time, version, is_encrypted, last_modifier)
-			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (repo_id) DO NOTHING`,
+			VALUES (?, ?, ?, ?, ?, ?)` + conn.upsert(),
 			[]any{id, name.String, commit.Ctime, commit.Version, commit.Encrypted == "true", commit.CreatorName}},
 		{"DELETE FROM RepoTrash WHERE repo_id = ?", []any{id}},
 	}

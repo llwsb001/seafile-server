@@ -172,7 +172,7 @@ func ReadRaw(repoID string, commitID string, w io.Writer) error {
 
 // WriteRaw writes data in binary format to storage backend.
 func WriteRaw(repoID string, commitID string, r io.Reader) error {
-	return store.Write(repoID, commitID, r, option.DBType == "sqlite")
+	return store.Write(repoID, commitID, r, option.UsesGoCore())
 }
 
 // Load commit from storage backend.
@@ -196,7 +196,7 @@ func LoadFromStore(objects *objstore.ObjectStore, repoID, commitID string) (*Com
 
 // Save commit to storage backend.
 func Save(commit *Commit) error {
-	if option.DBType == "sqlite" {
+	if option.UsesGoCore() {
 		return SaveCanonicalToStore(store, commit)
 	}
 
@@ -209,7 +209,7 @@ func Save(commit *Commit) error {
 
 // SaveRaw persists a validated client commit without changing its JSON fields.
 func SaveRaw(repoID, commitID string, data io.Reader) error {
-	return saveIfMissing(store, repoID, commitID, data, option.DBType == "sqlite")
+	return saveIfMissing(store, repoID, commitID, data, option.UsesGoCore())
 }
 
 func saveIfMissing(objects *objstore.ObjectStore, repoID, commitID string, data io.Reader, durable bool) error {

@@ -46,9 +46,9 @@ func newReachableObjects() reachableObjects {
 	return reachableObjects{fs: make(map[string]struct{}), blocks: make(map[string]struct{})}
 }
 
-// DryRunGC scans offline SQLite stores and reports exact block candidates.
+// DryRunGC scans offline stores and reports exact block candidates.
 func (s *Store) DryRunGC(ctx context.Context, options GCOptions, output io.Writer) error {
-	fmt.Fprintln(output, "Database is SQLite, use offline GC.")
+	fmt.Fprintf(output, "Database is %s, use offline GC.\n", s.databaseName())
 	ids, err := s.gcRepoIDs(ctx, options.RepoIDs, options.Prefix)
 	if err != nil {
 		return err

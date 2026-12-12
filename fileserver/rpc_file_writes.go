@@ -23,7 +23,7 @@ func runRPCFileWrites(ctx context.Context) {
 			break
 		}
 		if ctx.Err() == nil {
-			log.Warnf("initialize SQLite file write work: %v", err)
+			log.Warnf("initialize file write queue: %v", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -33,7 +33,7 @@ func runRPCFileWrites(ctx context.Context) {
 	}
 	for {
 		if err := processRPCFileWrites(ctx); err != nil && ctx.Err() == nil {
-			log.Warnf("process SQLite file write work: %v", err)
+			log.Warnf("process file write queue: %v", err)
 		}
 		select {
 		case <-ctx.Done():

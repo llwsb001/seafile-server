@@ -1,4 +1,4 @@
-// seafilecontroller supervises the Linux SQLite Seafile services.
+// seafilecontroller supervises the Linux Seafile services.
 //go:build linux
 
 package main

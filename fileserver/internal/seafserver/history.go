@@ -78,7 +78,7 @@ func (r *Reader) cleanUpRepoHistory(ctx context.Context, db *sql.DB, args []json
 		return -1, rpcError(errBadArgs, "Invalid arguments")
 	}
 	keepDays := intArgument(args, 1)
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		repo, err := repomgr.Load(ctx, conn, *repoID, r.Commit)
 		if err != nil {
 			log.Printf("clean_up_repo_history: %v", err)
@@ -93,6 +93,10 @@ func (r *Reader) cleanUpRepoHistory(ctx context.Context, db *sql.DB, args []json
 		}
 		if since == 0 {
 			since = repo.LastModificationTime
+		}
+		if conn.mysql {
+			_, err = conn.ExecContext(ctx, "INSERT INTO RepoValidSince(repo_id,timestamp) VALUES(?,?) ON DUPLICATE KEY UPDATE timestamp=GREATEST(COALESCE(timestamp,0), VALUES(timestamp))", *repoID, since)
+			return err == nil, err
 		}
 		// Compare against the current cutoff inside the write transaction.
 		// Cleanup only changes the cutoff and keeps all stored objects.

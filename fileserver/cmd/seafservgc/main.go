@@ -1,4 +1,4 @@
-// seafservgc is the Go seafserv-gc for offline SQLite installations.
+// seafservgc is the Go seafserv-gc for offline installations.
 package main
 
 import (

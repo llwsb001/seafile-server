@@ -1,4 +1,4 @@
-// seaffsck is the Go seaf-fsck used for local SQLite maintenance.
+// seaffsck is the Go seaf-fsck used for local maintenance.
 package main
 
 import (
@@ -118,7 +118,7 @@ Additional options:
 -S, --check-file-size: compare directory entry and file object sizes
 -s, --shallow: check block existence without hashing block contents
 -i, --id-prefix: run fsck for repos with this repo id prefix
-Run against an offline SQLite installation or a stopped copy.
+Run against an offline installation or a stopped copy.
 `)
 }
 

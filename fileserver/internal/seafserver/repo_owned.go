@@ -35,7 +35,7 @@ func (r *Reader) listOwnedRepos(ctx context.Context, args []json.RawMessage) (an
 	}
 	includeCorrupted := intArgument(args, 1) != 0
 	start, limit := intArgument(args, 2), intArgument(args, 3)
-	rows, err := r.db.QueryContext(ctx, selectOwnedRepos, *owner, limit, start)
+	rows, err := r.db.QueryContext(ctx, selectOwnedRepos, *owner, pageLimit(limit), max(0, start))
 	if err != nil {
 		log.Printf("list owned repositories: %v", err)
 		return nil, nil

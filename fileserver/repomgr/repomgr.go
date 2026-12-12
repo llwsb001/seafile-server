@@ -74,6 +74,9 @@ func Init(seafDB *sql.DB) {
 	seafileDB = seafDB
 }
 
+// UsesGoCore distinguishes the Go RPC and sync paths from MySQL with the C core.
+func UsesGoCore() bool { return UsesSQLite() || option.UsesGoCore() }
+
 // UsesSQLite reports whether sync requests use a shared SQLite database.
 func UsesSQLite() bool {
 	_, ok := seafileDB.Driver().(*sqlite.Driver)
@@ -835,6 +838,14 @@ func RemoveLastGCID(repoID, clientID string) error {
 		return err
 	}
 	return nil
+}
+
+// RemoveLastGCIDIfMatches preserves a new upload generation recorded during publication.
+func RemoveLastGCIDIfMatches(repoID, clientID, generation string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
+	defer cancel()
+	_, err := seafileDB.ExecContext(ctx, "DELETE FROM LastGCID WHERE repo_id=? AND client_id=? AND COALESCE(gc_id, '')=?", repoID, clientID, generation)
+	return err
 }
 
 func SetLastGCID(repoID, clientID, gcID string) error {

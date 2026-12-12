@@ -106,8 +106,9 @@ func loadConfig(opts options, executable string) (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("load seafile.conf: %w", err)
 	}
-	if !strings.EqualFold(conf.Section("database").Key("type").String(), "sqlite") {
-		return config{}, errors.New("Go controller requires database type sqlite")
+	engine := conf.Section("database").Key("type").String()
+	if !strings.EqualFold(engine, "mysql") && !strings.EqualFold(engine, "sqlite") {
+		return config{}, errors.New("Go controller requires database type sqlite or mysql")
 	}
 	if opts.logs == "" {
 		opts.logs = filepath.Join(filepath.Dir(opts.ccnet), "logs")
@@ -179,7 +180,7 @@ func (c config) childEnv(top, davPath string) []string {
 	env := make([]string, 0, len(os.Environ())+8)
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if key != "ENABLE_GO_FILESERVER" && key != daemonChildEnv {
+		if key != "SEAFILE_GO_CORE" && key != "ENABLE_GO_FILESERVER" && key != daemonChildEnv {
 			env = append(env, entry)
 		}
 	}
@@ -204,7 +205,7 @@ func (c config) childEnv(top, davPath string) []string {
 		"PYTHONPATH="+strings.Join(dirs, string(os.PathListSeparator)),
 	)
 	if c.useGo {
-		env = append(env, "ENABLE_GO_FILESERVER=true")
+		env = append(env, "ENABLE_GO_FILESERVER=true", "SEAFILE_GO_CORE=true")
 	}
 	return env
 }

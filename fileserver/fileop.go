@@ -2667,6 +2667,8 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 			log.Errorf("panic: %v\n%s", err, debug.Stack())
 		}
 	}()
+	// The worker handles one file. writeChunk consumes its input synchronously.
+	var buf []byte
 	for job := range chunkJobs {
 		select {
 		case <-ctx.Done():
@@ -2678,8 +2680,10 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 		default:
 		}
 
-		job := job
-		blkID, err := chunkFile(job)
+		if int64(len(buf)) < job.length {
+			buf = make([]byte, job.length)
+		}
+		blkID, err := chunkFile(job, buf[:job.length])
 		idx := job.offset / int64(option.FixedBlockSize)
 		result := chunkingResult{idx, blkID, err}
 		res <- result
@@ -2687,7 +2691,7 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 	wg.Done()
 }
 
-func chunkFile(job chunkingData) (string, error) {
+func chunkFile(job chunkingData, buf []byte) (string, error) {
 	repoID := job.repoID
 	offset := job.offset
 	filePath := job.filePath
@@ -2716,7 +2720,6 @@ func chunkFile(job chunkingData) (string, error) {
 		err := fmt.Errorf("failed to seek file: %v", err)
 		return "", err
 	}
-	buf := make([]byte, job.length)
 	if _, err := io.ReadFull(file, buf); err != nil {
 		return "", fmt.Errorf("read file block at offset %d: %w", offset, err)
 	}

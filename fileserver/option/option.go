@@ -40,6 +40,7 @@ var (
 	WindowsEncoding           string
 	SkipBlockHash             bool
 	FsCacheLimit              int64
+	fsCacheCounters           int64
 	VerifyClientBlocks        bool
 	MaxIndexingFiles          uint32
 
@@ -110,6 +111,7 @@ func initDefaultOptions() {
 	ClusterSharedTempFileMode = 0600
 	DefaultQuota = InfiniteQuota
 	FsCacheLimit = 4 << 30
+	fsCacheCounters = 0
 	VerifyClientBlocks = true
 	FsIdListRequestTimeout = -1
 	DBOpTimeout = 60 * time.Second
@@ -171,6 +173,21 @@ func LoadFileServerOptions(centralDir string) {
 	if NodeName == "" {
 		NodeName = "default"
 	}
+}
+
+const (
+	minFSCacheCounters = 1 << 10
+	maxFSCacheCounters = 10_000_000 // Previous fixed value.
+)
+
+// FSCacheCounters sizes the frequency sketch independently of cached objects.
+// One counter per 2 KiB of effective cache cost budgets about 2 MiB for
+// Ristretto's sketch and Bloom filter at the default 1 GiB cost limit.
+func FSCacheCounters(maxCost int64) int64 {
+	if fsCacheCounters != 0 {
+		return fsCacheCounters
+	}
+	return min(max(maxCost/(2<<10), minFSCacheCounters), maxFSCacheCounters)
 }
 
 func parseFileServerSection(section *ini.Section) {
@@ -236,6 +253,15 @@ func parseFileServerSection(section *ini.Section) {
 	// and this part of memory is generally not subject to GC. So the value is
 	// divided by 4.
 	FsCacheLimit = FsCacheLimit / 4
+	if key, err := section.GetKey("fs_cache_counters"); err == nil {
+		counters, err := key.Int64()
+		if err != nil || counters < minFSCacheCounters || counters > maxFSCacheCounters {
+			log.Warnf("fs_cache_counters must be between %d and %d, using automatic sizing", minFSCacheCounters, maxFSCacheCounters)
+			fsCacheCounters = 0
+		} else {
+			fsCacheCounters = counters
+		}
+	}
 	if key, err := section.GetKey("fs_id_list_request_timeout"); err == nil {
 		fsIdListRequestTimeout, err := key.Int64()
 		if err == nil {

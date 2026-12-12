@@ -239,7 +239,7 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 			return nil, ioError(err)
 		}
 		slices.Sort(names)
-		for _, name := range names {
+		for _, name := range slices.Compact(names) {
 			if n.visible(name) {
 				entries = append(entries, fuse.DirEntry{Name: name, Mode: syscall.S_IFDIR})
 			}

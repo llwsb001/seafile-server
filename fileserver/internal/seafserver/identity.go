@@ -6,6 +6,8 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 )
 
 // Identity reads the SQLite databases under the C server's ccnet directory.
@@ -49,14 +51,17 @@ func (s *Identity) Close() error {
 	return errors.Join(errorsOnClose...)
 }
 
-// UserEmails lists local and imported accounts, optionally matching one email.
-// The read-only mount needs names only, including users without a repository.
+// UserEmails matches the C user manager's DB listing. It returns no users for
+// LDAPImport, and group placeholders are not user directories.
 func (s *Identity) UserEmails(ctx context.Context, email string) ([]string, error) {
-	query := "SELECT email FROM EmailUser WHERE email IS NOT NULL UNION SELECT email FROM LDAPUsers"
+	query := "SELECT e.email FROM EmailUser e WHERE " + realAccounts
 	var args []any
 	if email != "" {
-		query = "SELECT email FROM EmailUser WHERE email = ? UNION SELECT email FROM LDAPUsers WHERE email = ?"
-		args = []any{email, email}
+		query += " AND e.email = ?"
+		if !dbutil.MySQL(s.users) {
+			query += " COLLATE NOCASE"
+		}
+		args = []any{email}
 	}
 	rows, err := s.users.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -69,6 +74,7 @@ func (s *Identity) UserEmails(ctx context.Context, email string) ([]string, erro
 		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
+		name = asciiLower(name)
 		if email == "" || name == email {
 			names = append(names, name)
 		}

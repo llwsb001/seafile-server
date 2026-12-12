@@ -54,9 +54,8 @@ func fixture(t *testing.T) (*node, *sql.DB, string) {
 	check(t, os.Mkdir(filepath.Join(data, "tmpfiles"), 0700))
 	database(t, filepath.Join(data, "PeerMgr/usermgr.db"), `
 		CREATE TABLE EmailUser(email TEXT);
-		CREATE TABLE LDAPUsers(email TEXT);
-		INSERT INTO EmailUser VALUES ('owner@test'), ('hidden@test'), ('..');
-		INSERT INTO LDAPUsers VALUES ('owner@test'), ('other@test'), ('excluded@test');`)
+		INSERT INTO EmailUser VALUES ('owner@test'), ('other@test'), ('OTHER@test'),
+			('hidden@test'), ('excluded@test'), ('110@seafile_group'), ('..');`)
 	database(t, filepath.Join(data, "GroupMgr/groupmgr.db"), "CREATE TABLE dummy(id INT)")
 	database(t, filepath.Join(data, "OrgMgr/orgmgr.db"), "CREATE TABLE dummy(id INT)")
 	db := database(t, filepath.Join(data, "seafile.db"), `
@@ -140,6 +139,27 @@ func listing(t *testing.T, n *node, want ...string) {
 	}
 	if !slices.Equal(got, append([]string{".", ".."}, want...)) {
 		t.Fatalf("listing %v, want %v", got, want)
+	}
+}
+
+func TestOnlyRealAccountsAreMounted(t *testing.T) {
+	root, db, data := fixture(t)
+	// A new installation can omit the old LDAP table entirely.
+	listing(t, root, "other@test", owner)
+	database(t, filepath.Join(data, "PeerMgr/usermgr.db"), `
+		CREATE TABLE LDAPUsers(email TEXT);
+		INSERT INTO LDAPUsers VALUES ('historical@test');`)
+	listing(t, root, "other@test", owner)
+	for _, name := range []string{"110@seafile_group", "historical@test", "hidden@test"} {
+		_, err := db.Exec("UPDATE RepoOwner SET owner_id = ? WHERE repo_id = ?", name, plain)
+		check(t, err)
+		if _, errno := root.Lookup(context.Background(), name, &fuse.EntryOut{}); errno != syscall.ENOENT {
+			t.Errorf("lookup %s: %v", name, errno)
+		}
+		file := &node{tree: root.tree, parts: []string{name, library, "docs", "报告.txt"}}
+		if _, _, errno := file.Open(context.Background(), syscall.O_RDONLY); errno != syscall.ENOENT {
+			t.Errorf("open under %s: %v", name, errno)
+		}
 	}
 }
 

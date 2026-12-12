@@ -224,7 +224,15 @@ func saveIfMissing(objects *objstore.ObjectStore, repoID, commitID string, data 
 		}
 		return nil
 	}
-	return objects.Write(repoID, commitID, data, durable)
+	if !durable {
+		return objects.Write(repoID, commitID, data, false)
+	}
+	err = objects.Create(repoID, commitID, data)
+	if errors.Is(err, os.ErrExist) {
+		// Another writer published between the existence check and creation.
+		return objects.Sync(repoID, commitID)
+	}
+	return err
 }
 
 // Exists checks commit if exists.

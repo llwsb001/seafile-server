@@ -45,24 +45,6 @@ func setCanonicalCommitID(commit *Commit) {
 // SaveCanonicalToStore serializes and flushes a server-generated C format commit.
 // For v0 it advances Ctime and CommitID if the ID belongs to another history.
 func SaveCanonicalToStore(objects *objstore.ObjectStore, commit *Commit) error {
-	if commit.Version == 0 && commit.ParentID.Valid {
-		// v0 directory IDs omit mtime. Restoring the same contents in one
-		// second can repeat a root, and the C commit hash omits both parents.
-		for {
-			old, err := LoadFromStore(objects, commit.RepoID, commit.CommitID)
-			if errors.Is(err, os.ErrNotExist) {
-				break
-			}
-			if err != nil {
-				return err
-			}
-			if old.ParentID.Equal(commit.ParentID) && old.SecondParentID.Equal(commit.SecondParentID) {
-				return objects.Sync(commit.RepoID, commit.CommitID)
-			}
-			commit.Ctime++
-			setCanonicalCommitID(commit)
-		}
-	}
 	// The hash includes creator_name even when empty. An empty category is null
 	// in a server-generated commit, and an unencrypted commit omits encrypted.
 	object := struct {
@@ -77,9 +59,28 @@ func SaveCanonicalToStore(objects *objstore.ObjectStore, commit *Commit) error {
 	if commit.Encrypted == "true" {
 		object.Encrypted = commit.Encrypted
 	}
-	payload, err := json.Marshal(object)
-	if err != nil {
-		return err
+	for {
+		payload, err := json.Marshal(object)
+		if err != nil {
+			return err
+		}
+		if commit.Version != 0 || !commit.ParentID.Valid {
+			return saveIfMissing(objects, commit.RepoID, commit.CommitID, bytes.NewReader(payload), true)
+		}
+		// v0 directory IDs omit mtime and the C hash omits both parents.
+		// Only compare parents after atomically trying to claim the ID.
+		err = objects.Create(commit.RepoID, commit.CommitID, bytes.NewReader(payload))
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		old, err := LoadFromStore(objects, commit.RepoID, commit.CommitID)
+		if err != nil {
+			return err
+		}
+		if old.ParentID.Equal(commit.ParentID) && old.SecondParentID.Equal(commit.SecondParentID) {
+			return objects.Sync(commit.RepoID, commit.CommitID)
+		}
+		commit.Ctime++
+		setCanonicalCommitID(commit)
 	}
-	return saveIfMissing(objects, commit.RepoID, commit.CommitID, bytes.NewReader(payload), true)
 }

@@ -61,7 +61,7 @@ func (b *fsBackend) readAt(repoID, objID string, buf []byte, offset int64) (int,
 	return fd.ReadAt(buf, offset)
 }
 
-func (b *fsBackend) write(repoID string, objID string, r io.Reader, sync bool) error {
+func (b *fsBackend) write(repoID string, objID string, r io.Reader, sync, exclusive bool) error {
 	parentDir := path.Join(b.objDir, repoID, objID[:2])
 	p := path.Join(parentDir, objID[2:])
 	err := os.MkdirAll(parentDir, os.ModePerm)
@@ -70,7 +70,7 @@ func (b *fsBackend) write(repoID string, objID string, r io.Reader, sync bool) e
 	}
 
 	tmpDir := b.tmpDir
-	if b.objType != "blocks" {
+	if exclusive || b.objType != "blocks" {
 		tmpDir = parentDir
 	} else if err := os.MkdirAll(tmpDir, os.ModePerm); err != nil {
 		return err
@@ -103,8 +103,15 @@ func (b *fsBackend) write(repoID string, objID string, r io.Reader, sync bool) e
 		return err
 	}
 
-	err = os.Rename(tFile.Name(), p)
-	if err != nil {
+	if exclusive {
+		// link publishes the synced inode in a single no-replace operation.
+		if err := os.Link(tFile.Name(), p); err != nil {
+			return err
+		}
+		if err := os.Remove(tFile.Name()); err != nil {
+			return err
+		}
+	} else if err := os.Rename(tFile.Name(), p); err != nil {
 		return err
 	}
 

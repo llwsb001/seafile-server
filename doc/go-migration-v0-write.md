@@ -31,6 +31,8 @@ rtk uv run --no-project ci/test-go-v0.py
 
 ## 对拍结果与检查点
 
+v0 目录 ID 不含修改时间，C 提交 ID 不含父提交。同秒写入相同内容时，两个合并可能有相同的 ID 和不同的第二父提交。Go 核心使用同目录临时文件和硬链接原子发布提交，本地对象存储须支持该操作。ID 已存在时，v0 对比两个父提交，历史相同则复用，否则递增提交时间再计算 ID。用 `go -C fileserver test -race -count=20 -run '^TestConcurrentLegacyMergeParents$' ./commitmgr` 验证多实例并发写和重试。
+
 固定块配置设为 1 MiB。对 26 MiB 加 17 字节的 SHAKE-256 输入，C、Go RPC 和 Go HTTP 在三个独立库写得相同的块、文件及目录字节。
 
 | 检查点 | C 与 Go 一致的值 |

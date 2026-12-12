@@ -4,6 +4,8 @@
 
 在实例的 `conf/seafile.conf` 设置 `[database] type = sqlite` 和 `[fileserver] use_go_fileserver = true`。使用正常部署方式为该进程提供 `JWT_PRIVATE_KEY`。各命令中的 `GO_VERSION` 和 `C_VERSION` 指向实例下各自的版本目录。
 
+Go 文件服务按目录缓存容量自动计算访问频率计数器数量。可在 `[fileserver]` 下用 `fs_cache_counters` 指定 1024 到 10000000 之间的整数。设置为 `10000000` 可恢复原先的计数规模。`fs_cache_limit` 控制的对象容量不变。
+
 执行 `restart` 前先停止 Seahub。若 Seahub 仍在运行，入口会报错，保留当前核心和文件服务进程。
 
 ```sh

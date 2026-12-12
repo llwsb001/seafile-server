@@ -23,6 +23,8 @@ host = 127.0.0.1
 port = 8082
 ```
 
+Go 文件服务按目录缓存的实际容量预算每 2 KiB 分配一个访问频率计数器。上述配置默认使用 524288 个计数器，计数表和布隆过滤器合计约 2 MiB。大库如需恢复原先的计数规模，可在 `[fileserver]` 设置 `fs_cache_counters = 10000000` 并重启。有效范围为 1024 到 10000000，超出范围或格式错误时记录警告并自动计算。此项不改变 `fs_cache_limit` 控制的对象容量。
+
 通过服务管理器注入 `JWT_PRIVATE_KEY`、`SEAFILE_MYSQL_DB_HOST`、`SEAFILE_MYSQL_DB_USER` 和 `SEAFILE_MYSQL_DB_PASSWORD`。可用 `SEAFILE_MYSQL_DB_PORT`、`SEAFILE_MYSQL_DB_CCNET_DB_NAME`、`SEAFILE_MYSQL_DB_SEAFILE_DB_NAME` 覆盖端口和库名，默认值分别为 3306、`ccnet_db`、`seafile_db`。环境变量优先于配置文件。数据库名允许 1 至 64 个 ASCII 字母、数字、下划线、连字符和美元符。核心和文件服务使用 MySQL TLS 时，在 `[database]` 下设置 `use_ssl = true` 和 `ca_path` 指向可信 CA 文件。
 
 同一个应用账号需要两个库的 SELECT、INSERT、UPDATE、DELETE 权限。首次启动会在 seafile 库中创建后台任务表。也可由管理员预建，应用账号随后无需 CREATE。

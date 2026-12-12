@@ -9,11 +9,7 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/fsmgr"
 )
 
-const (
-	emptySHA1 = "0000000000000000000000000000000000000000"
-
-	diffTestRepoID = "0d18a711-c988-4f7b-960c-211b34705ce3"
-)
+const diffTestRepoID = "0d18a711-c988-4f7b-960c-211b34705ce3"
 
 var diffTestTree1 string
 var diffTestTree2 string

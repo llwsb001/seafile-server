@@ -11,10 +11,7 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/option"
 )
 
-const (
-	mergeTestCommitID = "0401fc662e3bc87a41f299a907c056aaf8322a27"
-	mergeTestRepoID   = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-)
+const mergeTestRepoID = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
 
 var mergeTestTree1 string
 var mergeTestTree2 string

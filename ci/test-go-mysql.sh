@@ -30,9 +30,16 @@ cleanup() {
 }
 trap cleanup EXIT
 baseline=""
+mount_args=()
+if [[ "${SEAFILE_TEST_FUSE:-}" == 1 ]]; then
+    mount_args=(--device /dev/fuse --cap-add SYS_ADMIN)
+fi
 if [[ -n "${SEAFILE_MYSQL_C_IMAGE:-}" ]]; then
-    target=$(docker run -d --rm --network "container:$cid" "$SEAFILE_MYSQL_C_IMAGE" sleep 600)
     baseline=/opt/seafile/bin/seaf-server
+fi
+if [[ -n "$baseline" || "${SEAFILE_TEST_FUSE:-}" == 1 ]]; then
+    # Grant mount access only to the disposable test process, never to mysqld.
+    target=$(docker run -d --rm --network "container:$cid" "${mount_args[@]}" "${SEAFILE_MYSQL_C_IMAGE:-mysql:8.4}" sleep 600)
 fi
 bash release/mysql/build.sh "$bin"
 go -C fileserver test -mod=readonly -c -o "$out/mysql.test" ./integration
@@ -65,6 +72,6 @@ else
     mysql_root seafile-db <scripts/sql/mysql/seafile.sql
 fi
 mysql_root ccnet <scripts/sql/mysql/ccnet.sql
-docker exec -e SEAFILE_MYSQL_DB_HOST=127.0.0.1 -e SEAFILE_MYSQL_DB_USER=seafile \
+docker exec -e SEAFILE_TEST_FUSE="${SEAFILE_TEST_FUSE:-}" -e SEAFILE_MYSQL_DB_HOST=127.0.0.1 -e SEAFILE_MYSQL_DB_USER=seafile \
     -e SEAFILE_MYSQL_C_BINARY="$baseline" -e SEAFILE_MYSQL_DB_PASSWORD -e SEAFILE_MYSQL_DB_CCNET_DB_NAME=ccnet \
     -e SEAFILE_MYSQL_DB_SEAFILE_DB_NAME=seafile-db -e SEAFILE_GO_MYSQL_TEST=1 "$target" /mysql.test -test.v -test.timeout=120s

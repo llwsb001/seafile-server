@@ -49,6 +49,33 @@ func (s *Identity) Close() error {
 	return errors.Join(errorsOnClose...)
 }
 
+// UserEmails lists local and imported accounts, optionally matching one email.
+// The read-only mount needs names only, including users without a repository.
+func (s *Identity) UserEmails(ctx context.Context, email string) ([]string, error) {
+	query := "SELECT email FROM EmailUser WHERE email IS NOT NULL UNION SELECT email FROM LDAPUsers"
+	var args []any
+	if email != "" {
+		query = "SELECT email FROM EmailUser WHERE email = ? UNION SELECT email FROM LDAPUsers WHERE email = ?"
+		args = []any{email, email}
+	}
+	rows, err := s.users.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		if email == "" || name == email {
+			names = append(names, name)
+		}
+	}
+	return names, rows.Err()
+}
+
 type emailUser struct {
 	ID          int     `json:"id"`
 	Email       string  `json:"email"`

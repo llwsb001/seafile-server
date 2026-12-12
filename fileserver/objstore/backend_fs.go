@@ -52,6 +52,15 @@ func (b *fsBackend) read(repoID string, objID string, w io.Writer) error {
 	return nil
 }
 
+func (b *fsBackend) readAt(repoID, objID string, buf []byte, offset int64) (int, error) {
+	fd, err := os.Open(path.Join(b.objDir, repoID, objID[:2], objID[2:]))
+	if err != nil {
+		return 0, err
+	}
+	defer fd.Close()
+	return fd.ReadAt(buf, offset)
+}
+
 func (b *fsBackend) write(repoID string, objID string, r io.Reader, sync bool) error {
 	parentDir := path.Join(b.objDir, repoID, objID[:2])
 	p := path.Join(parentDir, objID[2:])

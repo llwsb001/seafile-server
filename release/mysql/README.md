@@ -4,7 +4,7 @@
 
 ## 构建与配置
 
-从仓库根目录执行以下命令，按 Linux 主机选择 `amd64` 或 `arm64`。脚本以 `CGO_ENABLED=0` 构建 controller、核心、文件服务、通知服务、fsck 和 GC。输出目录应独立于现有安装。
+从仓库根目录执行以下命令，按 Linux 主机选择 `amd64` 或 `arm64`。脚本以 `CGO_ENABLED=0` 构建 controller、核心、文件服务、通知服务、fsck、GC 和可选的 [`seaf-fuse` 只读挂载](../../doc/go-migration-fuse.md)。输出目录应独立于现有安装。
 
 ```sh
 GOARCH=amd64 bash release/mysql/build.sh /srv/seafile/go-version/seafile/bin

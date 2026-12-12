@@ -312,6 +312,12 @@ port=8082
 	if call("seafile_get_file_id_by_path", view, "/记录.txt") == nil {
 		t.Fatal("virtual view empty")
 	}
+	if os.Getenv("SEAFILE_TEST_FUSE") == "1" {
+		if legacyID != "" {
+			call("add_emailuser", "legacy@example.test", "test-only", 0, 1)
+		}
+		testFuseMount(t, owner, repo, legacyID, payload)
+	}
 	token := call("seafile_generate_repo_token", repo, owner)
 	list("seafile_list_repo_tokens", repo)
 	call("seafile_delete_repo_token", repo, token, owner)
@@ -382,6 +388,40 @@ port=8082
 	if _, err := os.Stat(data + "/seafile.db"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unexpected SQLite database")
 	}
+}
+
+func testFuseMount(t *testing.T, owner, repo, legacy string, payload []byte) {
+	t.Helper()
+	mount := t.TempDir()
+	if err := command("seaf-fuse", "-o", "ro", "-l", "-", mount).Run(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := syscall.Unmount(mount, 0); err != nil {
+			t.Error(err)
+		}
+	}()
+	children, err := os.ReadDir(filepath.Join(mount, owner))
+	if err != nil || len(children) != 1 || children[0].Name() != repo+"_项目" {
+		t.Fatalf("unexpected library listing: %v, %v", children, err)
+	}
+	root := filepath.Join(mount, owner, repo+"_项目")
+	check := func(path string, want []byte) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("mounted read %s: %d bytes, %v", path, len(got), err)
+		}
+	}
+	check(filepath.Join(root, "roundtrip.txt"), payload)
+	check(filepath.Join(root, "docs", "记录.txt"), nil)
+	if legacy != "" {
+		check(filepath.Join(mount, "legacy@example.test", legacy+"_legacy", "before.txt"), []byte("data from C"))
+	}
+	if err := os.WriteFile(filepath.Join(root, "new"), nil, 0600); !errors.Is(err, syscall.EROFS) {
+		t.Fatalf("expected a read-only mount, got %v", err)
+	}
+	t.Log("seaf-fuse: verified MySQL library listing, mounted reads and write rejection")
 }
 
 func startNotifications(t *testing.T) {

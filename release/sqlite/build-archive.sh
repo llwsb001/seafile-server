@@ -31,6 +31,7 @@ go -C fileserver build "${build_flags[@]}" -o "$bin/fileserver" .
 go -C fileserver build "${build_flags[@]}" -o "$bin/seafile-controller" ./cmd/seafilecontroller
 go -C fileserver build "${build_flags[@]}" -o "$bin/seaf-fsck" ./cmd/seaffsck
 go -C fileserver build "${build_flags[@]}" -o "$bin/seafserv-gc" ./cmd/seafservgc
+go -C fileserver build "${build_flags[@]}" -o "$bin/seaf-fuse" ./cmd/seaffuse
 go -C notification-server build "${build_flags[@]}" -o "$bin/notification-server" .
 chmod 0755 "$bin/"*
 

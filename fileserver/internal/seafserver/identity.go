@@ -6,6 +6,8 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 )
 
 // Identity reads the SQLite databases under the C server's ccnet directory.
@@ -47,6 +49,37 @@ func (s *Identity) Close() error {
 		}
 	}
 	return errors.Join(errorsOnClose...)
+}
+
+// UserEmails matches the C user manager's DB listing. It returns no users for
+// LDAPImport, and group placeholders are not user directories.
+func (s *Identity) UserEmails(ctx context.Context, email string) ([]string, error) {
+	query := "SELECT e.email FROM EmailUser e WHERE " + realAccounts
+	var args []any
+	if email != "" {
+		query += " AND e.email = ?"
+		if !dbutil.MySQL(s.users) {
+			query += " COLLATE NOCASE"
+		}
+		args = []any{email}
+	}
+	rows, err := s.users.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		name = asciiLower(name)
+		if email == "" || name == email {
+			names = append(names, name)
+		}
+	}
+	return names, rows.Err()
 }
 
 type emailUser struct {

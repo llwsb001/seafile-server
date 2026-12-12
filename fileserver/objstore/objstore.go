@@ -20,6 +20,7 @@ type ObjectStore struct {
 type storageBackend interface {
 	// Read an object from backend and write the contents into w.
 	read(repoID string, objID string, w io.Writer) (err error)
+	readAt(repoID, objID string, buf []byte, offset int64) (int, error)
 	// Write the contents from r to the object.
 	write(repoID string, objID string, r io.Reader, sync bool) (err error)
 	// syncObject flushes an already written object without changing its contents.
@@ -47,6 +48,11 @@ func OpenFilesystem(dataDir, objType string) *ObjectStore {
 // Read data from storage backends.
 func (s *ObjectStore) Read(repoID string, objID string, w io.Writer) (err error) {
 	return s.backend.read(repoID, objID, w)
+}
+
+// ReadAt reads a range of one object without copying the preceding bytes.
+func (s *ObjectStore) ReadAt(repoID, objID string, buf []byte, offset int64) (int, error) {
+	return s.backend.readAt(repoID, objID, buf, offset)
 }
 
 // Write data to storage backends.

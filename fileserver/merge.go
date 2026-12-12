@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 )
 
 type mergeOptions struct {
+	version         int
 	remoteRepoID    string
 	remoteHead      string
 	mergedRoot      string
@@ -118,7 +120,7 @@ func mergeTreesRecursive(storeID string, trees []*fsmgr.SeafDir, baseDir string,
 	}
 
 	sort.Sort(Dirents(mergedDents))
-	mergedTree, err := fsmgr.NewSeafdir(1, mergedDents)
+	mergedTree, err := fsmgr.NewSeafdir(opt.version, mergedDents)
 	if err != nil {
 		err := fmt.Errorf("failed to new seafdir: %v", err)
 		return err
@@ -324,16 +326,20 @@ func mergeDirectories(storeID string, dents []*fsmgr.SeafDirent, baseDir string,
 }
 
 func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName string, remote *fsmgr.SeafDirent) (string, error) {
-	// The incoming file entry is already available during a three-way merge.
-	// Use its metadata even when the merge root differs from the remote commit's root.
-	if option.UsesGoCore() && remote != nil {
+	// Only v1 entries carry a modifier and mtime.
+	if option.UsesGoCore() && opt.version != 0 && remote != nil {
 		nickname := getNickNameByModifier(opt.emailToNickname, remote.Modifier)
 		return genConflictPath(fileName, nickname, remote.Mtime), nil
 	}
 	var modifier string
 	var mtime int64
+	var err error
 	filePath := filepath.Join(baseDir, fileName)
-	modifier, mtime, err := getFileModifierMtime(opt.remoteRepoID, storeID, opt.remoteHead, filePath)
+	if opt.version == 0 && remote != nil {
+		modifier, mtime, err = legacyFileModifier(opt, storeID, filePath, remote.ID)
+	} else {
+		modifier, mtime, err = getFileModifierMtime(opt.remoteRepoID, storeID, opt.remoteHead, filePath)
+	}
 	if err != nil {
 		commit, err := commitmgr.Load(opt.remoteRepoID, opt.remoteHead)
 		if err != nil {
@@ -349,6 +355,48 @@ func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName 
 	conflictName := genConflictPath(fileName, nickname, mtime)
 
 	return conflictName, nil
+}
+
+// Follow the parent that kept the same object at this path, preferring the
+// first parent on ties, as in get_file_modifier_mtime_v0 in common/vc-common.c.
+func legacyFileModifier(opt *mergeOptions, storeID, path, fileID string) (string, int64, error) {
+	commit, err := commitmgr.Load(opt.remoteRepoID, opt.remoteHead)
+	if err != nil {
+		return "", 0, err
+	}
+	seen := make(map[string]bool)
+	for commit.ParentID.Valid {
+		if seen[commit.CommitID] {
+			return "", 0, fmt.Errorf("cycle in commit history at %s", commit.CommitID)
+		}
+		seen[commit.CommitID] = true
+		var previous *commitmgr.Commit
+		for _, id := range []commitmgr.String{commit.ParentID, commit.SecondParentID} {
+			if !id.Valid {
+				break
+			}
+			parent, err := commitmgr.Load(opt.remoteRepoID, id.String)
+			if err != nil {
+				return "", 0, err
+			}
+			if parent.RootID == fsmgr.EmptySha1 {
+				break
+			}
+			old, _, err := fsmgr.GetObjIDByPath(storeID, parent.RootID, path)
+			if err != nil && !errors.Is(err, fsmgr.ErrPathNoExist) {
+				return "", 0, err
+			}
+			if old == fileID {
+				previous = parent
+				break
+			}
+		}
+		if previous == nil {
+			return commit.CreatorName, commit.Ctime, nil
+		}
+		commit = previous
+	}
+	return "", 0, nil
 }
 
 func mergeConflictDirName(storeID string, opt *mergeOptions, baseDir, dirName string) (string, error) {

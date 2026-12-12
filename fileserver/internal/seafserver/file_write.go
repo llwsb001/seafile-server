@@ -123,8 +123,8 @@ func (w *fileWriter) writableTree(ctx context.Context, repoID, user string, allo
 	if err != nil {
 		return nil, rpcError(errBadArgs, "Invalid repo")
 	}
-	if repo.IsCorrupted || repo.Version != 1 || (repo.VirtualInfo != nil && !allowVirtual) {
-		return nil, rpcError(errBadArgs, "File RPC requires an ordinary version 1 library")
+	if repo.IsCorrupted || (repo.Version != 0 && repo.Version != 1) || (repo.VirtualInfo != nil && !allowVirtual) {
+		return nil, rpcError(errBadArgs, "Unsupported library for file write")
 	}
 	permission, err := w.permissions.check(ctx, repoID, user)
 	if err != nil {
@@ -180,6 +180,9 @@ func (w *fileWriter) prepareCommit(tree *fileTree, description string) (*commitm
 
 func (w *fileWriter) prepareCommitAfter(tree *fileTree, description string, parent *commitmgr.Commit) (*commitmgr.Commit, error) {
 	commit := newFileWriteCommit(tree, description, parent, tree.now)
+	if tree.repo.Version == 0 {
+		return commit, commitmgr.SaveCanonicalToStore(w.reader.commits, commit)
+	}
 	var payload bytes.Buffer
 	if err := commit.ToData(&payload); err != nil {
 		return nil, err
@@ -193,6 +196,7 @@ func (w *fileWriter) prepareCommitAfter(tree *fileTree, description string, pare
 func newFileWriteCommit(tree *fileTree, description string, parent *commitmgr.Commit, timestamp int64) *commitmgr.Commit {
 	repo := tree.repo
 	commit := newInitialRepoCommit(repo.ID, tree.root, repo.Name, repo.Desc, description, tree.user, repo.Version, timestamp)
+	commit.RepoCategory = parent.RepoCategory
 	commit.ParentID.SetValid(parent.CommitID)
 	commit.Encrypted, commit.EncVersion = parent.Encrypted, parent.EncVersion
 	commit.Magic, commit.RandomKey, commit.Salt = parent.Magic, parent.RandomKey, parent.Salt
@@ -255,7 +259,7 @@ func (t *fileTree) rewrite(id string, path []string, updateMtime bool, edit dirE
 
 func (t *fileTree) save(entries []*fsmgr.SeafDirent) (string, *searpc.RPCError) {
 	slices.SortFunc(entries, func(left, right *fsmgr.SeafDirent) int { return cmp.Compare(right.Name, left.Name) })
-	dir, err := fsmgr.NewSeafdir(1, entries)
+	dir, err := fsmgr.NewSeafdir(t.repo.Version, entries)
 	if err != nil {
 		return "", fileWriteFailure("encode directory", err)
 	}

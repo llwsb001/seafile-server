@@ -108,7 +108,7 @@ func TestSQLiteMergeFileConflictUsesIncomingMtime(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			remote := &fsmgr.SeafDirent{ID: "remote", Name: name, Mode: head.Mode, Modifier: modifier, Mtime: mtime}
-			opt := mergeOptions{emailToNickname: make(map[string]string)}
+			opt := mergeOptions{version: 1, emailToNickname: make(map[string]string)}
 			if _, err := mergeEntries(mergeTestRepoID, []*fsmgr.SeafDirent{tc.base, tc.head, remote}, "/projected", &opt); err != nil {
 				t.Fatal(err)
 			}
@@ -327,7 +327,7 @@ func testMergeTrees1(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree3, mergeTestTree2, mergeTestTree3}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -348,7 +348,7 @@ func testMergeTrees2(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree3, mergeTestTree3, mergeTestTree2}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -369,7 +369,7 @@ func testMergeTrees3(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree2, mergeTestTree1}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -390,7 +390,7 @@ func testMergeTrees4(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree1, mergeTestTree2}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -411,7 +411,7 @@ func testMergeTrees5(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree3, mergeTestTree1, mergeTestTree2}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -431,7 +431,7 @@ func testMergeTrees6(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree2, mergeTestTree4}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -451,7 +451,7 @@ func testMergeTrees7(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree2, mergeTestTree3}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -471,7 +471,7 @@ func testMergeTrees8(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree3, mergeTestTree2}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -491,7 +491,7 @@ func testMergeTrees9(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree2, mergeTestTree5}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -511,7 +511,7 @@ func testMergeTrees10(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree1, mergeTestTree5, mergeTestTree2}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -531,7 +531,7 @@ func testMergeTrees11(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree3, mergeTestTree1, mergeTestTree5}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 
@@ -551,7 +551,7 @@ func testMergeTrees12(t *testing.T) {
 		t.Errorf("failed to load commit.\n")
 	}
 	roots := []string{mergeTestTree3, mergeTestTree5, mergeTestTree1}
-	opt := new(mergeOptions)
+	opt := &mergeOptions{version: 1}
 	opt.remoteRepoID = mergeTestRepoID
 	opt.remoteHead = commit.CommitID
 

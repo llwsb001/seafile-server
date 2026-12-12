@@ -5,33 +5,41 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"fmt"
 
-	"github.com/haiwen/seafile-server/fileserver/option"
 	"github.com/haiwen/seafile-server/fileserver/utils"
 )
 
 const detectObjectVersion = -1
 const legacyFileHeaderSize = 12 // 32-bit type, 64-bit file size
 
-var errLegacyObjectWrite = errors.New("legacy FS object creation requires the C fileserver")
-
 // The fileserver reads through store IDs that may be shared by virtual repos.
 // The old binary objects have a type prefix distinct from a zlib stream.
-func defaultReadVersion() int {
-	if option.UsesGoCore() {
-		return detectObjectVersion
-	}
-	return 1
-}
-
 func isLegacyObject(version int, data []byte, objectType uint32) bool {
 	return version == 0 || (version == detectObjectVersion && len(data) >= 4 &&
 		binary.BigEndian.Uint32(data) == objectType)
 }
 
 // Legacy objects use the binary layouts in common/fs-mgr.c.
+func encodeLegacyFile(file *Seafile) error {
+	data := make([]byte, legacyFileHeaderSize+sha1.Size*len(file.BlkIDs))
+	binary.BigEndian.PutUint32(data, SeafMetadataTypeFile)
+	binary.BigEndian.PutUint64(data[4:], file.FileSize)
+	blocks := data[legacyFileHeaderSize:]
+	for i, id := range file.BlkIDs {
+		if len(id) != 2*sha1.Size {
+			return fmt.Errorf("invalid legacy block ID %q", id)
+		}
+		if _, err := hex.Decode(blocks[i*sha1.Size:], []byte(id)); err != nil {
+			return fmt.Errorf("invalid legacy block ID %q: %w", id, err)
+		}
+	}
+	sum := sha1.Sum(blocks)
+	file.FileID = hex.EncodeToString(sum[:])
+	file.data = data
+	return nil
+}
+
 func decodeLegacyFile(id string, data []byte) (*Seafile, error) {
 	if len(data) < legacyFileHeaderSize || binary.BigEndian.Uint32(data) != SeafMetadataTypeFile ||
 		(len(data)-legacyFileHeaderSize)%sha1.Size != 0 {

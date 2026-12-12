@@ -50,6 +50,8 @@ SQLite 发行回放后的探针排查、Go 持续负载和签收条件见 [SQLit
 
 v10 后的虚拟库维护、加密库、默认模板及普通用户搜索见 [SQLite 剩余兼容项计划](go-migration-sqlite-remaining-compat.md)。
 
+存量库的 CDC 分块、二进制对象和写入回放见 [v0 库写入迁移](go-migration-v0-write.md)。
+
 MySQL 实施顺序和验收见 [Go 服务端接入 MySQL](go-migration-mysql.md)。
 
 ## 写入切换与回退

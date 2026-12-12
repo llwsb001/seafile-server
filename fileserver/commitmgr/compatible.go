@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"os"
 
 	"github.com/haiwen/seafile-server/fileserver/objstore"
 )
@@ -41,7 +43,26 @@ func setCanonicalCommitID(commit *Commit) {
 }
 
 // SaveCanonicalToStore serializes and flushes a server-generated C format commit.
+// For v0 it advances Ctime and CommitID if the ID belongs to another history.
 func SaveCanonicalToStore(objects *objstore.ObjectStore, commit *Commit) error {
+	if commit.Version == 0 && commit.ParentID.Valid {
+		// v0 directory IDs omit mtime. Restoring the same contents in one
+		// second can repeat a root, and the C commit hash omits both parents.
+		for {
+			old, err := LoadFromStore(objects, commit.RepoID, commit.CommitID)
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if old.ParentID.Equal(commit.ParentID) && old.SecondParentID.Equal(commit.SecondParentID) {
+				return objects.Sync(commit.RepoID, commit.CommitID)
+			}
+			commit.Ctime++
+			setCanonicalCommitID(commit)
+		}
+	}
 	// The hash includes creator_name even when empty. An empty category is null
 	// in a server-generated commit, and an unencrypted commit omits encrypted.
 	object := struct {

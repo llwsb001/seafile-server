@@ -94,7 +94,9 @@ func computeRepoSize(args ...interface{}) error {
 	}
 
 	var oldHead *commitmgr.Commit
-	if info != nil {
+	// v0 directory entries omit file sizes, so diff entries cannot supply
+	// a size delta. Recount from file objects for legacy repositories.
+	if info != nil && repo.Version != 0 {
 		commit, _ := commitmgr.Load(repo.ID, info.HeadID)
 		oldHead = commit
 	}

@@ -148,7 +148,11 @@ func (w *fileWriter) importStagedFiles(ctx context.Context, repoID, user string,
 		rpcErr = tree.change(parents, true, func(dir *fsmgr.SeafDir) (bool, *searpc.RPCError) {
 			delta := total
 			if replace {
-				delta = replacementImportDelta(dir.Entries, files, total)
+				var sizeErr error
+				delta, sizeErr = tree.replacementImportDelta(dir.Entries, files, total)
+				if sizeErr != nil {
+					return false, fileWriteFailure("read previous file size", sizeErr)
+				}
 			}
 			if delta > 0 && w.quota.check(ctx, repoID, delta) != 0 {
 				return false, rpcError(519, "Quota is full")
@@ -183,7 +187,7 @@ func (w *fileWriter) importStagedFiles(ctx context.Context, repoID, user string,
 	return nil, rpcError(520, "Concurrent upload")
 }
 
-func replacementImportDelta(entries []*fsmgr.SeafDirent, files []fileImport, total int64) int64 {
+func (t *fileTree) replacementImportDelta(entries []*fsmgr.SeafDirent, files []fileImport, total int64) (int64, error) {
 	seen := make(map[string]bool, len(files))
 	for i := len(files) - 1; i >= 0; i-- {
 		file := files[i]
@@ -194,10 +198,14 @@ func replacementImportDelta(entries []*fsmgr.SeafDirent, files []fileImport, tot
 		}
 		seen[file.name] = true
 		if index := findEntry(entries, file.name); index >= 0 && fsmgr.IsRegular(entries[index].Mode) {
-			total = max(0, total-max(0, entries[index].Size))
+			size, err := t.fileSize(entries[index])
+			if err != nil {
+				return 0, err
+			}
+			total = max(0, total-max(0, size))
 		}
 	}
-	return total
+	return total, nil
 }
 
 func (w *fileWriter) applyImports(ctx context.Context, tree *fileTree, dir *fsmgr.SeafDir, files []fileImport,

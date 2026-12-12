@@ -49,7 +49,13 @@ CREATE USER 'seafile'@'%' IDENTIFIED BY '$SEAFILE_MYSQL_DB_PASSWORD';
 GRANT SELECT,INSERT,UPDATE,DELETE,CREATE ON \`seafile-db\`.* TO 'seafile'@'%';
 GRANT SELECT,INSERT,UPDATE,DELETE ON ccnet.* TO 'seafile'@'%';
 SQL
-mysql_root seafile-db <scripts/sql/mysql/seafile.sql
+# Older C installations inherited the MySQL 8 default collation for their
+# existing tables, which may differ from that of the new Go queue.
+if [[ "${SEAFILE_MYSQL_LEGACY_COLLATION:-}" == 1 ]]; then
+    sed 's/utf8mb4_general_ci/utf8mb4_0900_ai_ci/g' scripts/sql/mysql/seafile.sql | mysql_root seafile-db
+else
+    mysql_root seafile-db <scripts/sql/mysql/seafile.sql
+fi
 mysql_root ccnet <scripts/sql/mysql/ccnet.sql
 docker exec -e SEAFILE_MYSQL_DB_HOST=127.0.0.1 -e SEAFILE_MYSQL_DB_USER=seafile \
     -e SEAFILE_MYSQL_C_BINARY="$baseline" -e SEAFILE_MYSQL_DB_PASSWORD -e SEAFILE_MYSQL_DB_CCNET_DB_NAME=ccnet \

@@ -58,9 +58,15 @@ type FileWriteJob struct {
 
 // PendingFileWrites reads committed work without holding a database connection during merges.
 func PendingFileWrites(ctx context.Context, db *sql.DB) ([]FileWriteJob, error) {
+	queueID := "q.repo_id"
+	if dbutil.MySQL(db) {
+		// C-created Branch tables can inherit a different collation. Compare
+		// the ASCII UUID bytes without changing the existing table or index.
+		queueID = "CAST(q.repo_id AS BINARY)"
+	}
 	rows, err := db.QueryContext(ctx, `SELECT q.repo_id, q.head_id, b.repo_id IS NULL
-		FROM GoFileWriteQueue AS q LEFT JOIN Branch AS b ON b.repo_id = q.repo_id AND b.name = 'master'
-		ORDER BY q.repo_id`)
+        FROM GoFileWriteQueue AS q LEFT JOIN Branch AS b ON b.repo_id = `+queueID+` AND b.name = 'master'
+        ORDER BY q.repo_id`)
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,8 @@ jobs:
           go -C fileserver vet ./...
       - name: MySQL 8.4 integration including searpc and repomgr
         run: bash ci/test-go-mysql.sh
+      - name: MySQL 8.4 with legacy C table collation
+        run: SEAFILE_MYSQL_LEGACY_COLLATION=1 bash ci/test-go-mysql.sh
 
   build:
     runs-on: ubuntu-latest

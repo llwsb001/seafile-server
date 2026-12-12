@@ -56,6 +56,8 @@ fsck 和 GC 只支持停服后执行。Go 服务和维护命令在本机数据�
 
 ## 验证
 
+完整的 [真实消费者验收](../../doc/go-migration-mysql-acceptance.md) 另需兼容仓库和 C 基线。构建测试镜像后，运行 `bash ci/test-go-mysql.sh handoff` 验证 C → Go → C，分别用 `bench-c` 和 `bench-go` 测量同机负载。
+
 在仓库根目录运行 `bash ci/test-go-mysql.sh`。脚本在隔离的 MySQL 8.4 容器中加载仓库 SQL，运行 Linux 二进制和集成测试，无需本机 MySQL，也不会映射数据库端口。
 
 若已有与 [兼容仓库版本锁](https://github.com/llwsb001/seafile-compat-tests/blob/main/ci/sqlite-fileserver.lock) 一致、带 MySQL 支持的 Linux C 基线镜像，可设置 `SEAFILE_MYSQL_C_IMAGE` 后执行同一命令。镜像需要提供 `/opt/seafile/bin/seaf-server` 和运行依赖。脚本将依次启动 C、Go、C，复用隔离实例内的库和对象目录。发布前的其他验收项见[迁移计划](../../doc/go-migration-mysql.md)。

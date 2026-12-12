@@ -1,0 +1,3 @@
+readonly MYSQL_COMPAT='ed0c44cd0496a7a2ef18b56319c6fb54f881660e'
+# Seahub fork with the merged visibility fixes. Other consumers follow compatibility fixtures.
+readonly MYSQL_SEAHUB='8f2810f7667d99a44ff1efc08dafee6d8eb79b55'

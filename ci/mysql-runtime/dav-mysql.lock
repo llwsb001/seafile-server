@@ -1,0 +1,5 @@
+# SeafDAV and seafobj use mysql+pymysql. MySQL 8 caching_sha2_password needs RSA.
+pymysql==1.1.2
+cryptography==50.0.2
+cffi==2.0.0
+pycparser==2.23

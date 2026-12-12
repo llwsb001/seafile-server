@@ -12,4 +12,6 @@
 
 ## 发布验收
 
+真实客户端、C 回退和同机短测的复现步骤见 [MySQL 真实消费者与切换验收](go-migration-mysql-acceptance.md)。
+
 用独立数据副本完成 C 写入 → Go 读写 → C 接管，核对分支、历史、权限、文件摘要、虚拟库和回收站。按[测试说明](../.aew/standards/testing.md)区分历史 SQLite 样本和 MySQL 实测证据。正式默认切换前还要验证真实 Seahub、WebDAV、双桌面客户端和同机性能。每次切换先停写、排空后台任务、核对统计及快照，再启动目标版本。FUSE 与移除 C 构建入口单独处理。

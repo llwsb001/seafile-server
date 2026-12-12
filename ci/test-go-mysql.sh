@@ -12,6 +12,14 @@ case "$(docker info --format '{{.Architecture}}')" in
     amd64|x86_64) export GOARCH=amd64 ;;
     *) echo "Unsupported Docker architecture" >&2; exit 1 ;;
 esac
+# Retry transient registry errors only. Test failures are never retried.
+if ! docker image inspect mysql:8.4 >/dev/null 2>&1; then
+    for delay in 2 5 10; do
+        if docker pull mysql:8.4; then break; fi
+        sleep "$delay"
+    done
+    docker image inspect mysql:8.4 >/dev/null
+fi
 export MYSQL_ROOT_PASSWORD
 MYSQL_ROOT_PASSWORD=$(openssl rand -hex 24)
 cid=$(docker run --rm --network none -d -e MYSQL_ROOT_PASSWORD mysql:8.4)

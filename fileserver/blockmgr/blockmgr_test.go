@@ -2,35 +2,17 @@ package blockmgr
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path"
 	"testing"
 )
 
 const (
-	blockID         = "0401fc662e3bc87a41f299a907c056aaf8322a27"
-	repoID          = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-	seafileConfPath = "/tmp/conf"
-	seafileDataDir  = "/tmp/conf/seafile-data"
-	testFile        = "output.data"
+	blockID = "0401fc662e3bc87a41f299a907c056aaf8322a27"
+	repoID  = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
 )
 
-func delFile() error {
-	err := os.Remove(testFile)
-	if err != nil {
-		return err
-	}
-
-	err = os.RemoveAll(seafileConfPath)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func createFile() error {
+func createFile(testFile string) error {
 	outputFile, err := os.OpenFile(testFile, os.O_WRONLY|os.O_CREATE, 0666)
 	if err != nil {
 		return err
@@ -45,21 +27,6 @@ func createFile() error {
 	return nil
 }
 
-func TestMain(m *testing.M) {
-	err := createFile()
-	if err != nil {
-		fmt.Printf("Failed to create test file : %v\n", err)
-		os.Exit(1)
-	}
-	code := m.Run()
-	err = delFile()
-	if err != nil {
-		fmt.Printf("Failed to remove test file : %v\n", err)
-		os.Exit(1)
-	}
-	os.Exit(code)
-}
-
 func testBlockRead(t *testing.T) {
 	var buf bytes.Buffer
 	err := Read(repoID, blockID, &buf)
@@ -68,7 +35,7 @@ func testBlockRead(t *testing.T) {
 	}
 }
 
-func testBlockWrite(t *testing.T) {
+func testBlockWrite(t *testing.T, testFile string) {
 	inputFile, err := os.Open(testFile)
 	if err != nil {
 		t.Errorf("Failed to open test file : %v\n", err)
@@ -81,7 +48,7 @@ func testBlockWrite(t *testing.T) {
 	}
 }
 
-func testBlockExists(t *testing.T) {
+func testBlockExists(t *testing.T, seafileDataDir string) {
 	ret, _ := Exists(repoID, blockID)
 	if !ret {
 		t.Errorf("Block is not exist\n")
@@ -96,8 +63,14 @@ func testBlockExists(t *testing.T) {
 }
 
 func TestBlock(t *testing.T) {
+	seafileConfPath := t.TempDir()
+	seafileDataDir := path.Join(seafileConfPath, "seafile-data")
+	testFile := path.Join(seafileConfPath, "output.data")
+	if err := createFile(testFile); err != nil {
+		t.Fatal(err)
+	}
 	Init(seafileConfPath, seafileDataDir)
-	testBlockWrite(t)
+	testBlockWrite(t, testFile)
 	testBlockRead(t)
-	testBlockExists(t)
+	testBlockExists(t, seafileDataDir)
 }

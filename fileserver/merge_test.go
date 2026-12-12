@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"syscall"
 	"testing"
 	"time"
@@ -13,10 +12,8 @@ import (
 )
 
 const (
-	mergeTestCommitID        = "0401fc662e3bc87a41f299a907c056aaf8322a27"
-	mergeTestRepoID          = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-	mergeTestSeafileConfPath = "/tmp/conf"
-	mergeTestSeafileDataDir  = "/tmp/conf/seafile-data"
+	mergeTestCommitID = "0401fc662e3bc87a41f299a907c056aaf8322a27"
+	mergeTestRepoID   = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
 )
 
 var mergeTestTree1 string
@@ -302,22 +299,14 @@ func mergeTestCreateSeafdir(dents []*fsmgr.SeafDirent) (string, error) {
 	return seafdir.DirID, nil
 }
 
-func mergeTestDelFile() error {
-	err := os.RemoveAll(mergeTestSeafileConfPath)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func TestMergeTrees(t *testing.T) {
+	mergeTestSeafileConfPath := t.TempDir()
+	mergeTestSeafileDataDir := mergeTestSeafileConfPath + "/seafile-data"
 	commitmgr.Init(mergeTestSeafileConfPath, mergeTestSeafileDataDir)
 	fsmgr.Init(mergeTestSeafileConfPath, mergeTestSeafileDataDir, option.FsCacheLimit)
 	err := mergeTestCreateTestDir()
 	if err != nil {
-		fmt.Printf("failed to create test dir: %v", err)
-		os.Exit(1)
+		t.Fatalf("failed to create test dir: %v", err)
 	}
 
 	t.Run("test1", testMergeTrees1)
@@ -332,12 +321,6 @@ func TestMergeTrees(t *testing.T) {
 	t.Run("test10", testMergeTrees10)
 	t.Run("test11", testMergeTrees11)
 	t.Run("test12", testMergeTrees12)
-
-	err = mergeTestDelFile()
-	if err != nil {
-		fmt.Printf("failed to remove test file : %v", err)
-		os.Exit(1)
-	}
 }
 
 // head add file

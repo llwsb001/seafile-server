@@ -1,5 +1,23 @@
 # 验收
 
-- C 的 SQLite 回归在 Linux 上从已编译的源码树运行。按 [基线说明](../../baseline/BUILD_NOTES.md) 中的 SQLite 测试步骤配置安装前缀和 Python，脚本负责启动测试实例。MySQL 的 C、Go 文件服务组合见 [CI 入口](../../ci/run.py)。
-- 对象和持久化验收使用 `../seafile-compat-tests` 的 `main`，须包含其 [PR #1](https://github.com/llwsb001/seafile-compat-tests/pull/1)。按 [v1 样本说明](https://github.com/llwsb001/seafile-compat-tests/blob/main/fixtures/v1/README.md#取得冻结归档) 取得 `storage.tar`，再在兼容仓库运行 `make verify-fixtures`。预期 8 个块、78 个 FS 对象和 27 个 commit，差异为零。归档和主 SQLite 数据库均有固定 SHA-256。
-- 数据写入测试使用各自独立的数据库和对象目录副本。RPC 以现有 Python 客户端的响应为验收依据，HTTP 和客户端同步以实际请求结果为依据。门槛见 [迁移计划](../../doc/go-migration-plan.md)。
+在当前工作树根目录按改动选测。全量命令见 [CI](../../.github/workflows/ci.yml) 和 [lint](../../.github/workflows/golangci-lint.yml)。
+
+| 改动 | 验证 |
+| --- | --- |
+| Go 核心、维护、HTTP | `rtk go -C fileserver test ./internal/... .` |
+| 通知 | `rtk go -C notification-server test ./...` |
+| MySQL | `rtk bash ci/test-go-mysql.sh`。改 SQL 加测 `SEAFILE_MYSQL_LEGACY_COLLATION=1`，接管测试设置 `SEAFILE_MYSQL_C_IMAGE` |
+| C 基线 | [SQLite](../../baseline/BUILD_NOTES.md) · [MySQL](../../ci/run.py) |
+| 文档 | `rtk git diff --check`，核对链接和命令 |
+
+**冻结样本**　将 `SEAFILE_COMPAT_TESTS` 指向兼容仓库的 `main` 检出目录（含 [PR #1](https://github.com/llwsb001/seafile-compat-tests/pull/1)），备好 `fixtures/v1/storage.tar`。
+
+```sh
+rtk make -C "$SEAFILE_COMPAT_TESTS" verify-fixtures test-data IMPL=go SEAFILE_SERVER_DIR="$PWD"
+```
+
+v1 归档与数据库 SHA-256 匹配，8 个块、78 个 FS 对象、27 个 commit 零差异，且 `TestReadFixturesV1` 通过。缺样本或跳过用例记为未验证。
+
+**数据与权限**　C 集成测试仅用隔离环境。[run.py](../../ci/run.py) 清理 `/tmp/seafile-tests`，[serverctl.py](../../ci/serverctl.py) 重建 MySQL 测试库 `ccnet` 和 `seafile`。写入、GC 和 `fsck --repair` 各用独立数据副本。凭据从环境注入，报告脱敏。
+
+写入核对落库与回滚。RPC、HTTP、同步以实际调用为准。差异记录基线、样本版本、操作和结果。

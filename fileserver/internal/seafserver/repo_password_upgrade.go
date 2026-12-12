@@ -70,6 +70,12 @@ func deleteRepoSyncTokens(ctx context.Context, conn *writeConn, repoID string) e
 	if _, err := conn.ExecContext(ctx, `DELETE FROM RepoTokenPeerInfo WHERE token IN `+tokens, repoID); err != nil {
 		return err
 	}
-	_, err := conn.ExecContext(ctx, `DELETE FROM RepoUserToken WHERE token IN `+tokens, repoID)
+	// MySQL disallows reading the DELETE target through an IN subquery.
+	// A self-join revokes every occurrence of the selected tokens as in C.
+	revoke := "DELETE FROM RepoUserToken WHERE token IN " + tokens
+	if conn.mysql {
+		revoke = "DELETE matching FROM RepoUserToken AS matching JOIN RepoUserToken AS origin ON matching.token=origin.token WHERE origin.repo_id=?"
+	}
+	_, err := conn.ExecContext(ctx, revoke, repoID)
 	return err
 }

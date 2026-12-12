@@ -38,7 +38,7 @@ func uploadOffset(ctx context.Context, db *sql.DB, repoID, path string, mtime in
 	relativePath := strings.TrimPrefix(path, "/")
 	var tempPath string
 	err := db.QueryRowContext(ctx, `SELECT tmp_file_path FROM WebUploadTempFiles
-		WHERE repo_id = ? AND file_path IN (?, ?) ORDER BY file_path = ? DESC LIMIT 1`,
+		WHERE repo_id = ? AND hex(file_path) IN (hex(?), hex(?)) ORDER BY hex(file_path) = hex(?) DESC LIMIT 1`,
 		repoID, path, relativePath, path).Scan(&tempPath)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
@@ -70,7 +70,7 @@ func uploadOffset(ctx context.Context, db *sql.DB, repoID, path string, mtime in
 		}
 	}
 	_, err = db.ExecContext(ctx, `DELETE FROM WebUploadTempFiles
-		WHERE repo_id = ? AND file_path IN (?, ?) AND tmp_file_path = ?`,
+		WHERE repo_id = ? AND hex(file_path) IN (hex(?), hex(?)) AND hex(tmp_file_path) = hex(?)`,
 		repoID, path, relativePath, tempPath)
 	if err != nil {
 		return 0, errors.New("Failed to remove upload temp file from db.")

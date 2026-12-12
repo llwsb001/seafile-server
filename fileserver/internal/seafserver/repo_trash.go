@@ -80,7 +80,6 @@ func (r *Reader) moveRepoToTrash(ctx context.Context, conn *writeConn, id string
 		if err != nil {
 			return false, err
 		}
-
 	}
 	for _, repoID := range append(views, id) {
 		tables := []string{"Repo", "RepoHead", "Branch", "RepoOwner", "SharedRepo", "RepoGroup",
@@ -92,7 +91,13 @@ func (r *Reader) moveRepoToTrash(ctx context.Context, conn *writeConn, id string
 			tables = append(tables, "GoFileWriteQueue")
 		}
 		if repoID == id {
-			// The locked C SQLite build leaves the origin's token and peer rows in place.
+			// C uses a MySQL multi-table delete for linked devices. Its SQLite
+			// build leaves the origin's token and peer rows in place.
+			if conn.mysql {
+				if _, err := conn.ExecContext(ctx, "DELETE t,p FROM RepoUserToken t JOIN RepoTokenPeerInfo p ON p.token=t.token WHERE t.repo_id=?", id); err != nil {
+					return false, fmt.Errorf("revoke repository devices: %w", err)
+				}
+			}
 			tables = append(tables, "RepoHistoryLimit")
 		} else {
 			tables = append(tables, "RepoUserToken")

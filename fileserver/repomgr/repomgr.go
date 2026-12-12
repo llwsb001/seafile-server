@@ -460,7 +460,7 @@ func GetUploadTmpFile(repoID, filePath string) (string, error) {
 	}
 
 	var tmpFile string
-	sqlStr := "SELECT tmp_file_path FROM WebUploadTempFiles WHERE repo_id = ? AND file_path = ?"
+	sqlStr := "SELECT tmp_file_path FROM WebUploadTempFiles WHERE repo_id = ? AND hex(file_path) = hex(?)"
 
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
 	defer cancel()
@@ -510,7 +510,7 @@ func DelUploadTmpFile(repoID, filePath string) error {
 		filePath = "/" + filePath
 	}
 
-	sqlStr := "DELETE FROM WebUploadTempFiles WHERE repo_id = ? AND file_path IN (?, ?)"
+	sqlStr := "DELETE FROM WebUploadTempFiles WHERE repo_id = ? AND hex(file_path) IN (hex(?), hex(?))"
 
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
 	defer cancel()

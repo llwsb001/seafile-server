@@ -21,6 +21,7 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 	"github.com/haiwen/seafile-server/fileserver/option"
+	"github.com/haiwen/seafile-server/fileserver/repomgr"
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 )
 
@@ -96,6 +97,8 @@ type=mysql
 user=seafile
 host=127.0.0.1
 db_name=seafile-db
+[quota]
+default=1GB
 [fileserver]
 use_go_fileserver=true
 host=127.0.0.1
@@ -205,6 +208,27 @@ port=8082
 	repo := call("seafile_create_repo", "项目", "", owner, nil, 2).(string)
 	encrypted := call("seafile_create_repo", "加密", "", owner, "secret", 2).(string)
 	call("seafile_set_passwd", encrypted, owner, "secret")
+	issueDeviceToken := func(user string) string {
+		t.Helper()
+		value := call("seafile_generate_repo_token", encrypted, user).(string)
+		if _, err := db.Exec("INSERT INTO RepoTokenPeerInfo(token,peer_id) VALUES (?,?)", value, strings.Repeat("a", 40)); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	checkRevoked := func(token string) {
+		t.Helper()
+		var count int
+		if err := db.QueryRow("SELECT (SELECT COUNT(*) FROM RepoUserToken WHERE token=?) + (SELECT COUNT(*) FROM RepoTokenPeerInfo WHERE token=?)", token, token).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("retained device records: %d, %v", count, err)
+		}
+	}
+	previous := issueDeviceToken(owner)
+	unpaired := call("seafile_generate_repo_token", encrypted, owner).(string)
+	call("seafile_upgrade_repo_pwd_hash_algorithm", encrypted, owner, "secret", "pbkdf2_sha256", "")
+	checkRevoked(previous)
+	checkRevoked(unpaired)
+	call("seafile_set_passwd", encrypted, owner, "secret")
 	list("seafile_list_owned_repos", owner, 0, -1, -1)
 	list("seafile_search_repos_by_name", "项目")
 	if call("check_permission", repo, guest) != nil {
@@ -220,6 +244,25 @@ port=8082
 	if call("check_permission", repo, guest) != "rw" {
 		t.Fatal("user access missing")
 	}
+	testUploadPaths(t, db, client, repo)
+	if got := call("get_user_quota", owner); got != float64(option.GB) {
+		t.Fatalf("default RPC quota: %v", got)
+	}
+	syncToken := call("seafile_generate_repo_token", repo, owner).(string)
+	req, err := http.NewRequest("GET", "http://127.0.0.1:8082/repo/"+repo+"/quota-check?delta=1000000000", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Seafile-Repo-Token", syncToken)
+	check, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check.Body.Close()
+	if check.StatusCode != 443 {
+		t.Fatalf("expected default quota rejection, HTTP %d", check.StatusCode)
+	}
+	call("seafile_delete_repo_token", repo, syncToken, owner)
 	call("set_user_quota", owner, 10485760)
 	if call("get_user_quota", owner) != float64(10485760) {
 		t.Fatal("quota mismatch")
@@ -301,8 +344,10 @@ port=8082
 	if call("seafile_get_file_id_by_path", repo, "/docs/记录.txt") == nil {
 		t.Fatal("file missing after restart")
 	}
+	previous = issueDeviceToken("new@example.test")
 	call("seafile_destroy_repo", encrypted)
 	call("restore_repo_from_trash", encrypted)
+	checkRevoked(previous)
 	if call("seafile_get_repo", encrypted) == nil {
 		t.Fatal("missing restored repository")
 	}
@@ -417,6 +462,43 @@ func legacyRoundtrip(t *testing.T, binary, repo, goRepo, goFile string) string {
 	}
 	t.Logf("C wrote %s", file)
 	return repo
+}
+
+func testUploadPaths(t *testing.T, db *sql.DB, rpc *searpc.Client, repo string) {
+	t.Helper()
+	repomgr.Init(db)
+	option.DBOpTimeout = 5 * time.Second
+	temp := filepath.Join(t.TempDir(), "chunk")
+	if err := os.WriteFile(temp, []byte("part"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := repomgr.AddUploadTmpFile(repo, "Report", temp); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path   string
+		offset float64
+		temp   string
+	}{
+		{"/report", 0, ""}, {"Report", 4, temp}, {"/Report", 4, temp},
+	} {
+		got, err := rpc.Call("seafile_get_upload_tmp_file_offset", repo, tc.path, 0)
+		if err != nil || got != tc.offset {
+			t.Fatalf("offset %s: %v %v", tc.path, got, err)
+		}
+		if path, err := repomgr.GetUploadTmpFile(repo, tc.path); err != nil || path != tc.temp {
+			t.Fatalf("partial file %s: %s %v", tc.path, path, err)
+		}
+	}
+	if err := repomgr.DelUploadTmpFile(repo, "report"); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := repomgr.GetUploadTmpFile(repo, "Report"); err != nil || path != temp {
+		t.Fatalf("lost other partial file: %s %v", path, err)
+	}
+	if err := repomgr.DelUploadTmpFile(repo, "Report"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testConcurrentPublish(t *testing.T, db *sql.DB) {

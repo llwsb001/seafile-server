@@ -152,7 +152,7 @@ func LoadFileServerOptions(centralDir string) {
 	if section, err := config.GetSection("quota"); err == nil {
 		if key, err := section.GetKey("default"); err == nil {
 			quotaStr := key.String()
-			if strings.EqualFold(config.Section("database").Key("type").String(), "sqlite") {
+			if configuredGoCore(config.Section("database").Key("type").String()) {
 				DefaultQuota = ParseSQLiteDefaultQuota(quotaStr)
 			} else {
 				DefaultQuota = parseQuota(quotaStr)
@@ -295,7 +295,7 @@ func parseQuota(quotaStr string) int64 {
 	return quota
 }
 
-// ParseSQLiteDefaultQuota uses the units accepted by the C SQLite server.
+// ParseSQLiteDefaultQuota uses the units accepted by the C core for both databases.
 func ParseSQLiteDefaultQuota(value string) int64 {
 	digits := strings.TrimLeft(value, " \t\r\n\f\v")
 	digitEnd := 0
@@ -392,6 +392,12 @@ func LoadSeahubConfig() error {
 	return nil
 }
 
+// File options (including quota) are loaded before the database globals.
+func configuredGoCore(engine string) bool {
+	return strings.EqualFold(engine, "sqlite") ||
+		((engine == "" || strings.EqualFold(engine, "mysql")) && os.Getenv("SEAFILE_GO_CORE") == "true")
+}
+
 // UsesGoCore selects the Go RPC, authorization and background work protocols.
 // Legacy MySQL fileservers still default to a C core.
 func UsesGoCore() bool { return DBType == "sqlite" || mysqlGoCore }
@@ -400,7 +406,7 @@ func LoadDBOption(centralDir string) (*DBOption, error) {
 	opt, err := ReadDBOption(centralDir)
 	if err == nil {
 		DBType = opt.DBEngine
-		mysqlGoCore = opt.DBEngine == "mysql" && os.Getenv("SEAFILE_GO_CORE") == "true"
+		mysqlGoCore = opt.DBEngine == "mysql" && configuredGoCore(opt.DBEngine)
 	}
 	return opt, err
 }

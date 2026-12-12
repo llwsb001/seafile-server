@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestMySQLQuotaBeforeDatabaseInitialization(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CACHE_PROVIDER", "")
+	for _, tc := range []struct {
+		engine, useGo, value string
+		want                 int64
+	}{
+		{"mysql", "true", "1G", GB},
+		{"MySQL", "true", "1GB", GB},
+		{"mysql", "true", "4KB", 4 * KB},
+		{"mysql", "", "2gb", 2 * GB},
+		{"mysql", "", "1G", InfiniteQuota},
+		{"sqlite", "", "1G", GB},
+	} {
+		t.Setenv("SEAFILE_GO_CORE", tc.useGo)
+		config := "[database]\ntype=" + tc.engine + "\n[quota]\ndefault=" + tc.value + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "seafile.conf"), []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		LoadFileServerOptions(dir)
+		if DefaultQuota != tc.want {
+			t.Errorf("%s, Go=%q, quota=%s: got %d, want %d", tc.engine, tc.useGo, tc.value, DefaultQuota, tc.want)
+		}
+	}
+}
+
 func TestMySQLCoreSelection(t *testing.T) {
 	before, flag := DBType, mysqlGoCore
 	t.Cleanup(func() { DBType, mysqlGoCore = before, flag })

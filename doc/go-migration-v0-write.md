@@ -17,11 +17,15 @@
 
 ## 验收命令
 
-在服务端根目录执行。已备好基线镜像时跳过构建。镜像可用 `SEAFILE_V0_C_IMAGE` 覆盖。
+在服务端根目录执行。已有同时支持 SQLite 和 MySQL 的 `seafile-mysql-compat:fa46d4c` 时，直接运行下面的测试。单独构建 SQLite 基线时，使用独立标签，避免覆盖 MySQL 验收镜像。
 
 ```sh
-rtk docker build --target baseline -t seafile-mysql-compat:fa46d4c \
+export SEAFILE_V0_C_IMAGE=seafile-sqlite-compat:fa46d4c
+rtk docker build --target baseline -t "$SEAFILE_V0_C_IMAGE" \
   -f "$SEAFILE_COMPAT_TESTS/ci/SQLiteFileserver.Dockerfile" "$SEAFILE_COMPAT_TESTS/ci"
+```
+
+```sh
 rtk go -C fileserver test ./fsmgr ./commitmgr ./internal/... .
 rtk env CGO_ENABLED=0 GOOS=linux go -C fileserver build ./cmd/...
 rtk uv run --no-project ci/test-go-v0.py

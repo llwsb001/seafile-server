@@ -326,7 +326,7 @@ func mergeDirectories(storeID string, dents []*fsmgr.SeafDirent, baseDir string,
 func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName string, remote *fsmgr.SeafDirent) (string, error) {
 	// The incoming file entry is already available during a three-way merge.
 	// Use its metadata even when the merge root differs from the remote commit's root.
-	if option.DBType == "sqlite" && remote != nil {
+	if option.UsesGoCore() && remote != nil {
 		nickname := getNickNameByModifier(opt.emailToNickname, remote.Modifier)
 		return genConflictPath(fileName, nickname, remote.Mtime), nil
 	}
@@ -352,7 +352,7 @@ func mergeConflictFileName(storeID string, opt *mergeOptions, baseDir, fileName 
 }
 
 func mergeConflictDirName(storeID string, opt *mergeOptions, baseDir, dirName string) (string, error) {
-	if option.DBType != "sqlite" {
+	if !option.UsesGoCore() {
 		return mergeConflictFileName(storeID, opt, baseDir, dirName, nil)
 	}
 
@@ -369,8 +369,8 @@ func mergeConflictDirName(storeID string, opt *mergeOptions, baseDir, dirName st
 func genConflictPath(originPath, modifier string, mtime int64) string {
 	timeBuf := time.Now().Format("2006-Jan-2-15-04-05")
 	dot := strings.Index(originPath, ".")
-	usesSQLite := option.DBType == "sqlite"
-	if usesSQLite {
+	usesGoCore := option.UsesGoCore()
+	if usesGoCore {
 		timeBuf = time.Unix(mtime, 0).Format("2006-01-02-15-04-05")
 		dot = strings.LastIndex(originPath, ".")
 	}
@@ -378,7 +378,7 @@ func genConflictPath(originPath, modifier string, mtime int64) string {
 	name, ext := originPath, ""
 	if dot >= 0 {
 		ext = originPath[dot:]
-		if usesSQLite {
+		if usesGoCore {
 			name = originPath[:dot]
 		}
 	}

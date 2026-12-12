@@ -40,7 +40,7 @@ func (r *Reader) listShareRepos(ctx context.Context, args []json.RawMessage) (an
 	query := "SELECT " + shareRepoColumns + ", sh." + to + ", 0, origin.name" +
 		" FROM SharedRepo sh " + shareRepoJoins + shareOriginJoin +
 		" WHERE sh." + from + " = ? ORDER BY i.update_time DESC, sh.repo_id, sh.rowid LIMIT ? OFFSET ?"
-	return r.readSharedRepos(ctx, "personal", query, nil, "", email, intArgument(args, 3), intArgument(args, 2))
+	return r.readSharedRepos(ctx, "personal", query, nil, "", email, pageLimit(intArgument(args, 3)), max(0, intArgument(args, 2)))
 }
 
 func shareOwnerAndRepo(args []json.RawMessage) (owner, repoID string, err *searpc.RPCError) {
@@ -142,7 +142,7 @@ func (r *Reader) groupRepoOwner(ctx context.Context, args []json.RawMessage) (an
 	}
 	const query = `SELECT COALESCE(user_name, '') FROM RepoGroup WHERE repo_id = ? ORDER BY rowid LIMIT 1`
 	var owner string
-	if err := r.db.QueryRowContext(ctx, query, *id).Scan(&owner); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := r.db.QueryRowContext(ctx, readSQL(r.db, query), *id).Scan(&owner); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", shareReadError("", err)
 	}
 	return asciiLower(owner), nil
@@ -208,10 +208,10 @@ func (r *Reader) repoHasBeenShared(ctx context.Context, args []json.RawMessage) 
 	if id == nil {
 		return 0, rpcError(errBadArgs, "Arguments error")
 	}
-	const query = `SELECT EXISTS (SELECT 1 FROM SharedRepo WHERE repo_id = ?1)
-   OR (?2 <> 0 AND EXISTS (SELECT 1 FROM RepoGroup WHERE repo_id = ?1))`
+	const query = `SELECT EXISTS (SELECT 1 FROM SharedRepo WHERE repo_id = ?)
+   OR (? <> 0 AND EXISTS (SELECT 1 FROM RepoGroup WHERE repo_id = ?))`
 	var exists int
-	if err := r.db.QueryRowContext(ctx, query, *id, intArgument(args, 1)).Scan(&exists); err != nil {
+	if err := r.db.QueryRowContext(ctx, query, *id, intArgument(args, 1), *id).Scan(&exists); err != nil {
 		return 0, shareReadError("", err)
 	}
 	return exists, nil
@@ -272,7 +272,7 @@ func shareReadError(message string, err error) *searpc.RPCError {
 }
 
 func readShareRows[T any](ctx context.Context, db *sql.DB, message, query string, scan func(*sql.Rows) (T, error), args ...any) ([]T, *searpc.RPCError) {
-	rows, err := db.QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, readSQL(db, query), args...)
 	if err != nil {
 		return nil, shareReadError(message, err)
 	}

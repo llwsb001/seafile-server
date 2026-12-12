@@ -96,7 +96,7 @@ func (p *RepoPasswords) mutateRepoCredentials(ctx context.Context, db *sql.DB, r
 		}
 
 		var commit *commitmgr.Commit
-		advanced, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+		advanced, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 			commit, err = p.reader.newRepoMetadataCommit(ctx, repo, parent, user, message)
 			if err != nil {
 				return false, err

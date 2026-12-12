@@ -30,7 +30,7 @@ func (s *Organizations) orgByPrefix(ctx context.Context, args []json.RawMessage)
 
 func (s *Organizations) allOrgs(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	const query = "SELECT " + orgFields + ", NULL, 0 FROM Organization o ORDER BY o.org_id LIMIT ? OFFSET ?"
-	return s.orgRows(ctx, "get_all_orgs", query, intArgument(args, 1), intArgument(args, 0))
+	return s.orgRows(ctx, "get_all_orgs", query, pageLimit(intArgument(args, 1)), max(0, intArgument(args, 0)))
 }
 
 func (s *Organizations) countOrgs(ctx context.Context, _ []json.RawMessage) (any, *searpc.RPCError) {
@@ -49,7 +49,7 @@ func (s *Organizations) orgsByUser(ctx context.Context, args []json.RawMessage) 
 }
 
 func (s *Organizations) orgRows(ctx context.Context, method, query string, args ...any) (any, *searpc.RPCError) {
-	rows, err := s.identity.orgs.QueryContext(ctx, query, args...)
+	rows, err := s.identity.orgs.QueryContext(ctx, readSQL(s.identity.orgs, query), args...)
 	if err != nil {
 		return identityResult(method, nil, err), nil
 	}
@@ -72,24 +72,32 @@ func (s *Organizations) orgEmailUsers(ctx context.Context, args []json.RawMessag
 	}
 	const query = `SELECT member.email FROM OrgUser member JOIN Organization o ON o.org_id = member.org_id
 		WHERE o.url_prefix = ? ORDER BY member.email LIMIT ? OFFSET ?`
-	rows, err := s.identity.orgs.QueryContext(ctx, query, *prefix, intArgument(args, 2), intArgument(args, 1))
+	rows, err := s.identity.orgs.QueryContext(ctx, query, *prefix, pageLimit(intArgument(args, 2)), max(0, intArgument(args, 1)))
 	if err != nil {
 		return identityResult("get_org_emailusers", nil, err), nil
 	}
 	defer rows.Close()
-	var users []*emailUser
+	var emails []string
 	for rows.Next() {
 		var email *string
 		if err := rows.Scan(&email); err != nil {
 			return identityResult("get_org_emailusers", nil, err), nil
 		}
 		if email != nil {
-			if user, err := s.identity.emailUser(ctx, *email); err == nil {
-				users = append(users, user)
-			}
+			emails = append(emails, *email)
 		}
 	}
-	return identityResult("get_org_emailusers", users, rows.Err()), nil
+	if err := rows.Err(); err != nil {
+		return identityResult("get_org_emailusers", nil, err), nil
+	}
+	// MySQL identities and organizations use the same connection pool.
+	var users []*emailUser
+	for _, email := range emails {
+		if user, err := s.identity.emailUser(ctx, email); err == nil {
+			users = append(users, user)
+		}
+	}
+	return identityResult("get_org_emailusers", users, nil), nil
 }
 
 func (s *Organizations) isStaff(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {

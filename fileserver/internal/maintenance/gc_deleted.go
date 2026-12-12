@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 )
 
@@ -32,11 +33,15 @@ func (s *Store) CollectGCDeleted(ctx context.Context, dryRun bool, output io.Wri
 		}
 		return nil
 	}
-	db, err := seafserver.OpenSQLiteReadWrite(filepath.Join(s.dataDir, "seafile.db"))
-	if err != nil {
-		return err
+	db := s.db
+	if !dbutil.MySQL(db) {
+		var err error
+		db, err = seafserver.OpenSQLiteReadWrite(filepath.Join(s.dataDir, "seafile.db"))
+		if err != nil {
+			return err
+		}
+		defer db.Close()
 	}
-	defer db.Close()
 	root, err := filepath.EvalSymlinks(s.dataDir)
 	if err != nil {
 		return err
@@ -92,13 +97,12 @@ func collectDeletedStore(ctx context.Context, db *sql.DB, id string, remove func
 	defer tx.Rollback()
 	// The uncommitted DELETE holds the write lock. A failed sweep rolls back
 	// the queue marker even if one of its stores has already been removed.
-	var claimed string
-	err = tx.QueryRowContext(ctx, `DELETE FROM GarbageRepos WHERE repo_id = ? AND
-		`+deletedStoreEligible+` RETURNING repo_id`, id).Scan(&claimed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM GarbageRepos WHERE repo_id = ? AND "+deletedStoreEligible, id)
 	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 0 {
 		return err
 	}
 	for _, kind := range []string{"commits", "fs", "blocks"} {

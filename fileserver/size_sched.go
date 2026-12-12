@@ -134,7 +134,7 @@ func computeRepoSize(args ...interface{}) error {
 	}
 
 	stored := true
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
 		defer cancel()
 		stored, err = seafserver.StoreSQLiteRepoStats(ctx, seafileDB, repoID, repo.HeadCommitID, size, fileCount)
@@ -264,7 +264,7 @@ type RepoInfo struct {
 func getOldRepoInfo(repoID string) (*RepoInfo, error) {
 	sqlStr := "select s.head_id,s.size,f.file_count FROM RepoSize s LEFT JOIN RepoFileCount f ON " +
 		"s.repo_id=f.repo_id WHERE s.repo_id=?"
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		// A legacy cache row without a count requires a fresh tree walk.
 		sqlStr += " AND s.head_id IS NOT NULL AND s.size IS NOT NULL AND f.file_count IS NOT NULL"
 	}

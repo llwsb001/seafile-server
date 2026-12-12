@@ -10,6 +10,8 @@ Build and Run
 
 See <https://manual.seafile.com/build_seafile/server/>
 
+For the opt-in Linux Go core with MySQL, see the [build and migration guide](release/mysql/README.md).
+
 Contributing
 ===========
 

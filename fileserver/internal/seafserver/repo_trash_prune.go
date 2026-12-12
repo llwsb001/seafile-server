@@ -48,13 +48,13 @@ func (r *Reader) emptyRepoTrashRPC(db *sql.DB, byOwner bool) searpc.Handler {
 }
 
 func (r *Reader) pruneTrash(ctx context.Context, db *sql.DB, verifyHead bool, predicate string, params ...any) error {
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		ids, err := r.selectTrashToPrune(ctx, conn, verifyHead, predicate, params...)
 		if err != nil {
 			return false, err
 		}
 		for _, id := range ids {
-			if _, err := conn.ExecContext(ctx, "INSERT INTO GarbageRepos (repo_id) VALUES (?) ON CONFLICT (repo_id) DO NOTHING", id); err != nil {
+			if _, err := conn.ExecContext(ctx, "INSERT INTO GarbageRepos (repo_id) VALUES (?)"+conn.upsert(), id); err != nil {
 				return false, err
 			}
 			for _, table := range []string{"RepoFileCount", "RepoInfo", "RepoTrash"} {
@@ -71,7 +71,7 @@ func (r *Reader) pruneTrash(ctx context.Context, db *sql.DB, verifyHead bool, pr
 	return err
 }
 
-func (r *Reader) selectTrashToPrune(ctx context.Context, conn *sql.Conn, verifyHead bool, predicate string, params ...any) ([]string, error) {
+func (r *Reader) selectTrashToPrune(ctx context.Context, conn *writeConn, verifyHead bool, predicate string, params ...any) ([]string, error) {
 	// Only actual trash entries without an active library may be queued for collection.
 	query := `SELECT repo_id, repo_name, head_id, owner_id FROM RepoTrash
 		WHERE (` + predicate + `) AND NOT EXISTS (SELECT 1 FROM Repo WHERE Repo.repo_id = RepoTrash.repo_id)`

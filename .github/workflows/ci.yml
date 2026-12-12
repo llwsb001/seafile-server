@@ -6,6 +6,29 @@ permissions:
   contents: read
 
 jobs:
+  go-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+          cache-dependency-path: |
+            fileserver/go.sum
+            notification-server/go.sum
+      - name: Go and SQLite regression
+        run: |
+          go -C fileserver test ./cmd/... ./internal/... ./option ./blockmgr ./commitmgr ./diff ./fsmgr ./objstore .
+          go -C notification-server test ./...
+          go -C fileserver vet ./...
+      - name: MySQL 8.4 integration including searpc and repomgr
+        run: bash ci/test-go-mysql.sh
+      - name: MySQL 8.4 with legacy C table collation
+        run: SEAFILE_MYSQL_LEGACY_COLLATION=1 bash ci/test-go-mysql.sh
+
   build:
     runs-on: ubuntu-latest
 

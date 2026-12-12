@@ -9,12 +9,12 @@ import (
 // PublishSQLiteRepair conditionally publishes a repair commit and invalidates
 // the repaired library's sync tokens in the same transaction.
 func PublishSQLiteRepair(ctx context.Context, db *sql.DB, repoID, oldHead, newHead string) (bool, error) {
-	return withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	return withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		var result sql.Result
 		var err error
 		if oldHead == "" {
 			result, err = conn.ExecContext(ctx, `INSERT INTO Branch(name, repo_id, commit_id)
-				SELECT 'master', repo_id, ? FROM Repo WHERE repo_id = ? ON CONFLICT DO NOTHING`, newHead, repoID)
+				SELECT 'master', repo_id, ? FROM Repo WHERE repo_id = ? AND NOT EXISTS (SELECT 1 FROM Branch WHERE repo_id = ? AND name = 'master')`, newHead, repoID, repoID)
 		} else {
 			result, err = conn.ExecContext(ctx, `UPDATE Branch SET commit_id = ?
 				WHERE repo_id = ? AND name = 'master' AND commit_id = ?

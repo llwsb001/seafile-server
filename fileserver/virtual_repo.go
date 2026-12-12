@@ -31,7 +31,7 @@ var runningRepoMutex sync.Mutex
 func virtualRepoInit() func() {
 	mergeVirtualRepoPool = workerpool.CreateWorkerPool(mergeVirtualRepo, mergeVirtualRepoWorkerNumber)
 	ctx, cancel := context.WithCancel(context.Background())
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		go runRPCFileWrites(ctx)
 	}
 	return cancel
@@ -153,7 +153,7 @@ func mergeRepo(repoID string) error {
 	}
 
 	if root == origRoot {
-		if repomgr.UsesSQLite() && vInfo.BaseCommitID != origHead.CommitID {
+		if repomgr.UsesGoCore() && vInfo.BaseCommitID != origHead.CommitID {
 			return repomgr.SetVirtualRepoBaseCommitPath(repo.ID, origHead.CommitID, vInfo.Path)
 		}
 	} else if baseRoot == root {
@@ -311,7 +311,7 @@ func handleMissingVirtualRepo(repo *repomgr.Repo, head *commitmgr.Commit, vInfo 
 }
 
 func deleteMissingVirtualRepo(info *repomgr.VRepoInfo) error {
-	if !repomgr.UsesSQLite() {
+	if !repomgr.UsesGoCore() {
 		return repomgr.DelVirtualRepo(info.RepoID, option.CloudMode)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
@@ -379,13 +379,13 @@ func editRepoNeedRetry(repoID, name, desc, user string) (bool, error) {
 
 	_, err = updateBranch(repoID, repo.StoreID, commit.CommitID, parent.CommitID, "", false, "")
 	if err != nil {
-		if repomgr.UsesSQLite() && !errors.Is(err, seafserver.ErrSQLiteBranchChanged) {
+		if repomgr.UsesGoCore() && !errors.Is(err, seafserver.ErrSQLiteBranchChanged) {
 			return false, err
 		}
 		return true, nil
 	}
 
-	if !repomgr.UsesSQLite() {
+	if !repomgr.UsesGoCore() {
 		if err := repomgr.UpdateRepoInfo(repoID, commit.CommitID); err != nil {
 			log.Warnf("failed to update repo info %s: %v", repoID, err)
 		}

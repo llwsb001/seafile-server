@@ -20,7 +20,7 @@ var errLegacyObjectWrite = errors.New("legacy FS object creation requires the C 
 // The fileserver reads through store IDs that may be shared by virtual repos.
 // The old binary objects have a type prefix distinct from a zlib stream.
 func defaultReadVersion() int {
-	if option.DBType == "sqlite" {
+	if option.UsesGoCore() {
 		return detectObjectVersion
 	}
 	return 1

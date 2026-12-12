@@ -13,17 +13,17 @@ const selectGroups = `SELECT ` + groupColumns + ` FROM "Group" g`
 
 const groupDescendants = `
 FROM "Group" g JOIN GroupStructure s ON g.group_id = s.group_id
-WHERE s.path LIKE (?1 || ', %') OR s.path LIKE ('%, ' || ?1 || ', %') OR g.group_id = ?1`
+WHERE s.path LIKE (? || ', %') OR s.path LIKE ('%, ' || ? || ', %') OR g.group_id = ?`
 
 func (s *Identity) getAllGroups(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	const query = selectGroups + " ORDER BY g.timestamp DESC, g.group_id LIMIT ? OFFSET ?"
-	groups, err := s.readGroups(ctx, query, true, intArgument(args, 1), intArgument(args, 0))
+	groups, err := s.readGroups(ctx, query, true, pageLimit(intArgument(args, 1)), max(0, intArgument(args, 0)))
 	return identityResult("get_all_groups", groups, err), nil
 }
 
 func (s *Identity) getAncestorGroups(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	const query = `
-WITH structure AS (SELECT path FROM GroupStructure WHERE group_id = ?1)
+WITH structure AS (SELECT path FROM GroupStructure WHERE group_id = ?)
 SELECT g.group_id, g.group_name,
        CASE WHEN EXISTS (SELECT 1 FROM structure WHERE path IS NOT NULL)
             THEN g.creator_name ELSE lower(g.creator_name) END,
@@ -31,10 +31,10 @@ SELECT g.group_id, g.group_name,
 FROM "Group" g
 WHERE g.group_id IN (
   SELECT value FROM structure, json_each('[' || structure.path || ']')
-  UNION ALL SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM structure WHERE path IS NOT NULL)
+  UNION ALL SELECT ? WHERE NOT EXISTS (SELECT 1 FROM structure WHERE path IS NOT NULL)
 )
 ORDER BY g.group_id`
-	groups, err := s.readGroups(ctx, query, false, intArgument(args, 0))
+	groups, err := s.readGroups(ctx, query, false, intArgument(args, 0), intArgument(args, 0))
 	return identityResult("get_ancestor_groups", groups, err), nil
 }
 
@@ -58,7 +58,8 @@ func (s *Identity) getChildGroups(ctx context.Context, args []json.RawMessage) (
 
 func (s *Identity) getDescendantsGroups(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	const query = "SELECT " + groupColumns + " " + groupDescendants + " ORDER BY g.group_id"
-	groups, err := s.readGroups(ctx, query, false, intArgument(args, 0))
+	id := intArgument(args, 0)
+	groups, err := s.readGroups(ctx, query, false, id, id, id)
 	return identityResult("get_descendants_groups", groups, err), nil
 }
 
@@ -73,14 +74,15 @@ FROM "Group" g WHERE g.parent_group_id = -1 OR g.parent_group_id > 0 ORDER BY g.
 func (s *Identity) getGroupMembersWithPrefix(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	const query = "WITH descendants AS (SELECT g.group_id " + groupDescendants + `)
 SELECT group_id, user_name, COALESCE(is_staff, 0) FROM GroupUser
-WHERE group_id IN (SELECT group_id FROM descendants UNION ALL SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM descendants))
-  AND (?2 IS NULL OR user_name LIKE ?2)
+WHERE group_id IN (SELECT group_id FROM descendants UNION ALL SELECT ? WHERE NOT EXISTS (SELECT 1 FROM descendants))
+  AND (? IS NULL OR user_name LIKE ?)
 ORDER BY group_id DESC, user_name DESC`
 	prefix := stringArgument(args, 1)
 	if prefix != nil {
 		*prefix += "%"
 	}
-	members, err := s.readGroupMembers(ctx, query, intArgument(args, 0), prefix)
+	id := intArgument(args, 0)
+	members, err := s.readGroupMembers(ctx, query, id, id, id, id, prefix, prefix)
 	return identityResult("get_members_with_prefix", members, err), nil
 }
 
@@ -90,16 +92,16 @@ func (s *Identity) checkGroupStaff(ctx context.Context, args []json.RawMessage) 
 		return -1, rpcError(errCCNetInternal, "Bad arguments")
 	}
 	const query = `
-WITH structure AS (SELECT path FROM GroupStructure WHERE group_id = ?1 AND ?3 <> 0)
+WITH structure AS (SELECT path FROM GroupStructure WHERE group_id = ? AND ? <> 0)
 SELECT EXISTS (
   SELECT 1 FROM GroupUser
-  WHERE user_name = ?2 AND is_staff = 1 AND group_id IN (
+  WHERE user_name = ? AND is_staff = 1 AND group_id IN (
     SELECT value FROM structure, json_each('[' || structure.path || ']')
-    UNION ALL SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM structure WHERE path IS NOT NULL)
+    UNION ALL SELECT ? WHERE NOT EXISTS (SELECT 1 FROM structure WHERE path IS NOT NULL)
   )
 )`
 	var staff int
-	if err := s.groups.QueryRowContext(ctx, query, id, *user, intArgument(args, 2)).Scan(&staff); err != nil {
+	if err := s.groups.QueryRowContext(ctx, readSQL(s.groups, query), id, intArgument(args, 2), *user, id).Scan(&staff); err != nil {
 		log.Printf("check_group_staff: %v", err)
 		return 0, nil
 	}
@@ -108,7 +110,7 @@ SELECT EXISTS (
 
 func (s *Identity) searchGroups(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
 	const query = selectGroups + " WHERE g.group_name LIKE ? ORDER BY g.group_id LIMIT ? OFFSET ?"
-	groups, err := s.readGroups(ctx, query, true, groupSearchPattern(stringArgument(args, 0)), intArgument(args, 2), intArgument(args, 1))
+	groups, err := s.readGroups(ctx, query, true, groupSearchPattern(stringArgument(args, 0)), pageLimit(intArgument(args, 2)), max(0, intArgument(args, 1)))
 	return identityResult("search_groups", groups, err), nil
 }
 

@@ -107,7 +107,7 @@ func (s *permissionReader) check(ctx context.Context, repoID, user string) (*str
 
 	if virtual {
 		if len(groups) != 0 {
-			perm, err := s.folderPermission(ctx, path, true, groupFolders, repoID, groupIDs)
+			perm, err := s.folderPermission(ctx, path, true, readSQL(s.db, groupFolders), repoID, groupIDs)
 			if perm != nil || err != nil {
 				return perm, err
 			}
@@ -118,7 +118,7 @@ func (s *permissionReader) check(ctx context.Context, repoID, user string) (*str
 		}
 	}
 	if len(groups) != 0 {
-		perm, err := s.lookupText(ctx, groupShare, repoID, groupIDs)
+		perm, err := s.lookupText(ctx, readSQL(s.db, groupShare), repoID, groupIDs)
 		if perm != nil || err != nil {
 			return perm, err
 		}

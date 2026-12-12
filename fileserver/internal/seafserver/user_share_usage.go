@@ -24,7 +24,7 @@ func (q *UserQuota) shareUsage(ctx context.Context, identity *Identity, user str
 		}
 		var size int64
 		const query = "SELECT COALESCE(CAST(size AS INTEGER), 0) FROM RepoSize WHERE repo_id = ?"
-		if err := q.db.QueryRowContext(ctx, query, repoID).Scan(&size); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := q.db.QueryRowContext(ctx, readSQL(q.db, query), repoID).Scan(&size); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return -1, err
 		}
 		usage := size * int64(count)
@@ -45,7 +45,7 @@ func (q *UserQuota) shareRecipients(ctx context.Context, identity *Identity, use
 		}
 	}
 	const groupIDs = "SELECT COALESCE(CAST(group_id AS INTEGER), 0) FROM RepoGroup WHERE repo_id = ?"
-	if groups, err := quotaRows[int64](ctx, q.db, groupIDs, repoID); err == nil {
+	if groups, err := quotaRows[int64](ctx, q.db, readSQL(q.db, groupIDs), repoID); err == nil {
 		for _, id := range groups {
 			members, err := identity.groupMembers(ctx, int(int32(id)), -1, -1)
 			if err != nil {

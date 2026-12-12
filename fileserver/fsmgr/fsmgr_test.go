@@ -2,16 +2,13 @@ package fsmgr
 
 import (
 	"fmt"
-	"os"
 	"testing"
 )
 
 const (
-	seafileConfPath = "/tmp/conf"
-	seafileDataDir  = "/tmp/conf/seafile-data"
-	repoID          = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-	blkID           = "0401fc662e3bc87a41f299a907c056aaf8322a26"
-	subDirID        = "0401fc662e3bc87a41f299a907c056aaf8322a27"
+	repoID   = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
+	blkID    = "0401fc662e3bc87a41f299a907c056aaf8322a26"
+	subDirID = "0401fc662e3bc87a41f299a907c056aaf8322a27"
 )
 
 var dirID string
@@ -55,31 +52,17 @@ func createFile() error {
 	return nil
 }
 
-func delFile() error {
-	err := os.RemoveAll(seafileConfPath)
-	if err != nil {
-		return err
+func setupTestStore(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	Init(dir, dir+"/seafile-data", 2<<30)
+	if err := createFile(); err != nil {
+		t.Fatal(err)
 	}
-
-	return nil
-}
-
-func TestMain(m *testing.M) {
-	Init(seafileConfPath, seafileDataDir, 2<<30)
-	err := createFile()
-	if err != nil {
-		fmt.Printf("Failed to create test file : %v.\n", err)
-		os.Exit(1)
-	}
-	code := m.Run()
-	err = delFile()
-	if err != nil {
-		fmt.Printf("Failed to remove test file : %v\n", err)
-	}
-	os.Exit(code)
 }
 
 func TestGetSeafile(t *testing.T) {
+	setupTestStore(t)
 	exists, err := Exists(repoID, fileID)
 	if !exists {
 		t.Errorf("seafile is not exists : %v.\n", err)
@@ -98,6 +81,7 @@ func TestGetSeafile(t *testing.T) {
 }
 
 func TestGetSeafdir(t *testing.T) {
+	setupTestStore(t)
 	exists, err := Exists(repoID, dirID)
 	if !exists {
 		t.Errorf("seafile is not exists : %v.\n", err)
@@ -117,6 +101,7 @@ func TestGetSeafdir(t *testing.T) {
 }
 
 func TestGetSeafdirByPath(t *testing.T) {
+	setupTestStore(t)
 	seafdir, err := GetSeafdirByPath(repoID, dirID, "/")
 	if err != nil || seafdir == nil {
 		t.Errorf("Failed to get seafdir : %v.\n", err)

@@ -181,8 +181,8 @@ func (s syncTokens) deleteEmail(ctx context.Context, args []json.RawMessage) (an
 }
 
 func (s syncTokens) revoke(ctx context.Context, where string, args ...any) (bool, error) {
-	return withSQLiteWrite(ctx, s.db, func(conn *sql.Conn) (bool, error) {
-		rows, err := conn.QueryContext(ctx, "DELETE FROM RepoUserToken WHERE "+where+" RETURNING token", args...)
+	return withWrite(ctx, s.db, func(conn *writeConn) (bool, error) {
+		rows, err := conn.QueryContext(ctx, "SELECT token FROM RepoUserToken WHERE "+where, args...)
 		if err != nil {
 			return false, err
 		}
@@ -197,6 +197,9 @@ func (s syncTokens) revoke(ctx context.Context, where string, args ...any) (bool
 			deleted = append(deleted, token)
 		}
 		if err := rows.Err(); err != nil {
+			return false, err
+		}
+		if _, err := conn.ExecContext(ctx, "DELETE FROM RepoUserToken WHERE "+where, args...); err != nil {
 			return false, err
 		}
 		for _, token := range deleted {

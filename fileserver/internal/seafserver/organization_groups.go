@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
+
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 )
@@ -20,10 +23,10 @@ func (s *Organizations) createOrgGroup(ctx context.Context, args []json.RawMessa
 	const failure = "Failed to create org group."
 	message := failure
 	var id int64
-	err := s.writeWithGroupDB(ctx, false, func(conn *sql.Conn) error {
+	err := s.writeWithGroupDB(ctx, false, func(conn *writeConn) error {
 		if parent > 0 {
 			var sameOrg bool
-			const query = "SELECT EXISTS (SELECT 1 FROM main.OrgGroup WHERE org_id = ? AND group_id = ?)"
+			const query = "SELECT EXISTS (SELECT 1 FROM OrgGroup WHERE org_id = ? AND group_id = ?)"
 			if err := conn.QueryRowContext(ctx, query, org, parent).Scan(&sameOrg); err != nil {
 				return err
 			}
@@ -37,7 +40,7 @@ func (s *Organizations) createOrgGroup(ctx context.Context, args []json.RawMessa
 			message = "Failed to create group"
 			return err
 		}
-		_, err = conn.ExecContext(ctx, "INSERT INTO main.OrgGroup (org_id, group_id) VALUES (?, ?)", org, id)
+		_, err = conn.ExecContext(ctx, "INSERT INTO OrgGroup (org_id, group_id) VALUES (?, ?)", org, id)
 		return err
 	})
 	if err != nil {
@@ -51,7 +54,10 @@ func (s *Organizations) removeOrg(ctx context.Context, args []json.RawMessage) (
 	if id < 0 {
 		return badOrgArgs(-1)
 	}
-	err := s.writeWithGroupDB(ctx, true, func(conn *sql.Conn) error {
+	err := s.writeWithGroupDB(ctx, true, func(conn *writeConn) error {
+		if conn.mysql {
+			return removeMySQLOrg(ctx, conn, id)
+		}
 		const exclusiveMembers = `SELECT email FROM main.OrgUser member WHERE org_id = ?1 AND NOT EXISTS (
 			SELECT 1 FROM main.OrgUser shared WHERE shared.org_id <> ?1 AND shared.email = member.email COLLATE NOCASE
 		)`
@@ -94,20 +100,27 @@ func (s *Organizations) removeOrg(ctx context.Context, args []json.RawMessage) (
 	return 0, nil
 }
 
-func (s *Organizations) writeWithGroupDB(ctx context.Context, attachUsers bool, write func(*sql.Conn) error) error {
+func (s *Organizations) writeWithGroupDB(ctx context.Context, attachUsers bool, write func(*writeConn) error) error {
+	if dbutil.MySQL(s.orgs) {
+		_, err := withWrite(ctx, s.orgs, func(conn *writeConn) (bool, error) {
+			err := write(conn)
+			return err == nil, err
+		})
+		return err
+	}
 	// Closing this short-lived pool also closes the attached schemas.
 	db, err := OpenSQLiteReadWrite(s.orgPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	_, err = withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err = withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		if attachUsers {
-			if err := attachOrgDB(ctx, conn, "org_users", s.userPath, "rw"); err != nil {
+			if err := attachOrgDB(ctx, conn.Conn, "org_users", s.userPath, "rw"); err != nil {
 				return false, err
 			}
 		}
-		if err := attachOrgDB(ctx, conn, orgGroupSchema, s.groupPath, "rw"); err != nil {
+		if err := attachOrgDB(ctx, conn.Conn, orgGroupSchema, s.groupPath, "rw"); err != nil {
 			return false, err
 		}
 		err := write(conn)
@@ -143,7 +156,7 @@ func (s *Organizations) groupOrgID(ctx context.Context, args []json.RawMessage) 
 		return badOrgArgs(-1)
 	}
 	var org int
-	if err := s.identity.orgs.QueryRowContext(ctx, "SELECT org_id FROM OrgGroup WHERE group_id = ? ORDER BY rowid LIMIT 1", group).Scan(&org); err != nil {
+	if err := s.identity.orgs.QueryRowContext(ctx, readSQL(s.identity.orgs, "SELECT org_id FROM OrgGroup WHERE group_id = ? ORDER BY rowid LIMIT 1"), group).Scan(&org); err != nil {
 		return -1, nil
 	}
 	return org, nil
@@ -160,7 +173,7 @@ func (s *Organizations) orgGroups(ctx context.Context, args []json.RawMessage) (
 		start = 0
 	}
 	const query = orgGroupColumns + " WHERE o.org_id = ? ORDER BY g.group_id LIMIT ? OFFSET ?"
-	return s.orgGroupRows(ctx, "get_org_groups", query, org, limit, start)
+	return s.orgGroupRows(ctx, "get_org_groups", query, org, pageLimit(limit), max(0, start))
 }
 
 func (s *Organizations) orgTopGroups(ctx context.Context, args []json.RawMessage) (any, *searpc.RPCError) {
@@ -184,18 +197,26 @@ func (s *Organizations) orgGroupsByUser(ctx context.Context, args []json.RawMess
 }
 
 func (s *Organizations) orgGroupRows(ctx context.Context, method, query string, args ...any) (any, *searpc.RPCError) {
-	db, err := OpenSQLiteReadOnly(ctx, s.orgPath)
-	if err != nil {
-		return identityResult(method, nil, err), nil
+	db := s.orgs
+	if !dbutil.MySQL(db) {
+		var err error
+		db, err = OpenSQLiteReadOnly(ctx, s.orgPath)
+		if err != nil {
+			return identityResult(method, nil, err), nil
+		}
+		defer db.Close()
+	} else {
+		query = strings.ReplaceAll(query, "org_groups.", "")
 	}
-	defer db.Close()
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return identityResult(method, nil, err), nil
 	}
 	defer conn.Close()
-	if err := attachOrgDB(ctx, conn, orgGroupSchema, s.groupPath, "ro"); err != nil {
-		return identityResult(method, nil, err), nil
+	if !dbutil.MySQL(db) {
+		if err := attachOrgDB(ctx, conn, orgGroupSchema, s.groupPath, "ro"); err != nil {
+			return identityResult(method, nil, err), nil
+		}
 	}
 	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -211,4 +232,33 @@ func (s *Organizations) orgGroupRows(ctx context.Context, method, query string, 
 		groups = append(groups, group)
 	}
 	return identityResult(method, groups, rows.Err()), nil
+}
+
+// In MySQL all organization, group and account tables live in ccnet. Only
+// remove objects that do not also belong to another organization.
+func removeMySQLOrg(ctx context.Context, conn *writeConn, id int) error {
+	const groups = "SELECT m.group_id FROM OrgGroup m WHERE m.org_id=? AND NOT EXISTS (SELECT 1 FROM OrgGroup other WHERE other.group_id=m.group_id AND other.org_id<>m.org_id)"
+	const users = "SELECT m.email FROM OrgUser m WHERE m.org_id=? AND NOT EXISTS (SELECT 1 FROM OrgUser other WHERE other.email=m.email AND other.org_id<>m.org_id)"
+	var external bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM "Group" WHERE parent_group_id IN (`+groups+") AND group_id NOT IN ("+groups+"))", id, id).Scan(&external); err != nil {
+		return err
+	}
+	if external {
+		return errors.New("organization group has children outside the deletion")
+	}
+	for _, query := range []string{
+		"DELETE FROM UserRole WHERE email IN (" + users + ")",
+		"DELETE FROM EmailUser WHERE email IN (" + users + ")",
+		"DELETE FROM GroupUser WHERE group_id IN (" + groups + ")",
+		"DELETE FROM GroupStructure WHERE group_id IN (" + groups + ")",
+		`DELETE FROM "Group" WHERE group_id IN (` + groups + ")",
+		"DELETE FROM OrgGroup WHERE org_id=?",
+		"DELETE FROM OrgUser WHERE org_id=?",
+		"DELETE FROM Organization WHERE org_id=?",
+	} {
+		if _, err := conn.ExecContext(ctx, query, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

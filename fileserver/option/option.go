@@ -76,7 +76,8 @@ var (
 	DBOpTimeout time.Duration
 
 	// database
-	DBType string
+	DBType      string
+	mysqlGoCore bool
 
 	// seahub
 	SeahubURL     string
@@ -151,7 +152,7 @@ func LoadFileServerOptions(centralDir string) {
 	if section, err := config.GetSection("quota"); err == nil {
 		if key, err := section.GetKey("default"); err == nil {
 			quotaStr := key.String()
-			if strings.EqualFold(config.Section("database").Key("type").String(), "sqlite") {
+			if configuredGoCore(config.Section("database").Key("type").String()) {
 				DefaultQuota = ParseSQLiteDefaultQuota(quotaStr)
 			} else {
 				DefaultQuota = parseQuota(quotaStr)
@@ -294,7 +295,7 @@ func parseQuota(quotaStr string) int64 {
 	return quota
 }
 
-// ParseSQLiteDefaultQuota uses the units accepted by the C SQLite server.
+// ParseSQLiteDefaultQuota uses the units accepted by the C core for both databases.
 func ParseSQLiteDefaultQuota(value string) int64 {
 	digits := strings.TrimLeft(value, " \t\r\n\f\v")
 	digitEnd := 0
@@ -391,16 +392,37 @@ func LoadSeahubConfig() error {
 	return nil
 }
 
+// File options (including quota) are loaded before the database globals.
+func configuredGoCore(engine string) bool {
+	return strings.EqualFold(engine, "sqlite") ||
+		((engine == "" || strings.EqualFold(engine, "mysql")) && os.Getenv("SEAFILE_GO_CORE") == "true")
+}
+
+// UsesGoCore selects the Go RPC, authorization and background work protocols.
+// Legacy MySQL fileservers still default to a C core.
+func UsesGoCore() bool { return DBType == "sqlite" || mysqlGoCore }
+
 func LoadDBOption(centralDir string) (*DBOption, error) {
+	opt, err := ReadDBOption(centralDir)
+	if err == nil {
+		DBType = opt.DBEngine
+		mysqlGoCore = opt.DBEngine == "mysql" && configuredGoCore(opt.DBEngine)
+	}
+	return opt, err
+}
+
+// ReadDBOption resolves database configuration without changing fileserver globals.
+func ReadDBOption(centralDir string) (*DBOption, error) {
 	dbOpt, err := loadDBOptionFromFile(centralDir)
 	if err != nil {
 		return nil, err
 	}
 	if dbOpt.DBEngine == "sqlite" {
-		DBType = dbOpt.DBEngine
 		return dbOpt, nil
 	}
-	dbOpt = loadDBOptionFromEnv(dbOpt)
+	if err := loadDBOptionFromEnv(dbOpt); err != nil {
+		return nil, err
+	}
 
 	if dbOpt.Host == "" {
 		return nil, fmt.Errorf("no database host in seafile.conf.")
@@ -412,14 +434,13 @@ func LoadDBOption(centralDir string) (*DBOption, error) {
 		return nil, fmt.Errorf("no database password in seafile.conf.")
 	}
 
-	DBType = dbOpt.DBEngine
-
 	return dbOpt, nil
 }
 
 func loadDBOptionFromFile(centralDir string) (*DBOption, error) {
 	dbOpt := new(DBOption)
 	dbOpt.DBEngine = "mysql"
+	dbOpt.Charset = "utf8mb4"
 
 	seafileConfPath := filepath.Join(centralDir, "seafile.conf")
 	opts := ini.LoadOptions{}
@@ -443,10 +464,10 @@ func loadDBOptionFromFile(centralDir string) (*DBOption, error) {
 		dbOpt.DBEngine = "sqlite"
 		return dbOpt, nil
 	}
-	if dbEngine != "mysql" {
+	if !strings.EqualFold(dbEngine, "mysql") {
 		return nil, fmt.Errorf("unsupported database %s.", dbEngine)
 	}
-	dbOpt.DBEngine = dbEngine
+	dbOpt.DBEngine = "mysql"
 	if key, err = section.GetKey("host"); err == nil {
 		dbOpt.Host = key.String()
 	}
@@ -464,17 +485,26 @@ func loadDBOptionFromFile(centralDir string) (*DBOption, error) {
 	}
 	port := 3306
 	if key, err = section.GetKey("port"); err == nil {
-		port, _ = key.Int()
+		port, err = key.Int()
+		if err != nil || port < 1 || port > 65535 {
+			return nil, fmt.Errorf("invalid MySQL port")
+		}
 	}
 	dbOpt.Port = port
 	useTLS := false
 	if key, err = section.GetKey("use_ssl"); err == nil {
-		useTLS, _ = key.Bool()
+		useTLS, err = key.Bool()
+		if err != nil {
+			return nil, fmt.Errorf("invalid MySQL use_ssl")
+		}
 	}
 	dbOpt.UseTLS = useTLS
 	skipVerify := false
 	if key, err = section.GetKey("skip_verify"); err == nil {
-		skipVerify, _ = key.Bool()
+		skipVerify, err = key.Bool()
+		if err != nil {
+			return nil, fmt.Errorf("invalid MySQL skip_verify")
+		}
 	}
 	dbOpt.SkipVerify = skipVerify
 	if key, err = section.GetKey("ca_path"); err == nil {
@@ -490,7 +520,7 @@ func loadDBOptionFromFile(centralDir string) (*DBOption, error) {
 	return dbOpt, nil
 }
 
-func loadDBOptionFromEnv(dbOpt *DBOption) *DBOption {
+func loadDBOptionFromEnv(dbOpt *DBOption) error {
 	user := os.Getenv("SEAFILE_MYSQL_DB_USER")
 	password := os.Getenv("SEAFILE_MYSQL_DB_PASSWORD")
 	host := os.Getenv("SEAFILE_MYSQL_DB_HOST")
@@ -498,9 +528,6 @@ func loadDBOptionFromEnv(dbOpt *DBOption) *DBOption {
 	ccnetDbName := os.Getenv("SEAFILE_MYSQL_DB_CCNET_DB_NAME")
 	seafileDbName := os.Getenv("SEAFILE_MYSQL_DB_SEAFILE_DB_NAME")
 
-	if dbOpt == nil {
-		dbOpt = new(DBOption)
-	}
 	if user != "" {
 		dbOpt.User = user
 	}
@@ -512,9 +539,10 @@ func loadDBOptionFromEnv(dbOpt *DBOption) *DBOption {
 	}
 	if portStr != "" {
 		port, err := strconv.ParseUint(portStr, 10, 16)
-		if err == nil && port > 0 {
-			dbOpt.Port = int(port)
+		if err != nil || port == 0 {
+			return fmt.Errorf("invalid SEAFILE_MYSQL_DB_PORT")
 		}
+		dbOpt.Port = int(port)
 	}
 	if dbOpt.Port == 0 {
 		dbOpt.Port = 3306
@@ -531,5 +559,5 @@ func loadDBOptionFromEnv(dbOpt *DBOption) *DBOption {
 		dbOpt.SeafileDbName = "seafile_db"
 		log.Infof("Failed to read SEAFILE_MYSQL_DB_SEAFILE_DB_NAME, use seafile_db by default")
 	}
-	return dbOpt
+	return nil
 }

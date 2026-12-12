@@ -62,7 +62,7 @@ func (r *Reader) createRepo(ctx context.Context, db *sql.DB, args []json.RawMess
 		log.Printf("create repo: write initial commit: %v", err)
 		return nil, rpcError(errGeneral, "Failed to add commit")
 	}
-	_, err = withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err = withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		if err := publishInitialRepo(ctx, conn, commit, *owner); err != nil {
 			return false, err
 		}
@@ -88,7 +88,7 @@ func (r *Reader) writeInitialRepoCommit(commit *commitmgr.Commit) error {
 	return commitmgr.SaveCanonicalToStore(r.commits, commit)
 }
 
-func publishInitialRepo(ctx context.Context, conn *sql.Conn, commit *commitmgr.Commit, owner string) error {
+func publishInitialRepo(ctx context.Context, conn *writeConn, commit *commitmgr.Commit, owner string) error {
 	if _, err := conn.ExecContext(ctx, "INSERT INTO Branch (name, repo_id, commit_id) VALUES ('master', ?, ?)",
 		commit.RepoID, commit.CommitID); err != nil {
 		return err

@@ -351,7 +351,7 @@ func getAccessibleRepoListCB(rsp http.ResponseWriter, r *http.Request) *appError
 		if repo.RepoType != "" {
 			continue
 		}
-		if _, seen := obtainedRepos[repo.ID]; option.DBType == "sqlite" && seen {
+		if _, seen := obtainedRepos[repo.ID]; option.UsesGoCore() && seen {
 			continue
 		}
 		obtainedRepos[repo.ID] = repo.ID
@@ -376,7 +376,7 @@ func getAccessibleRepoListCB(rsp http.ResponseWriter, r *http.Request) *appError
 		sRepo.Type = "srepo"
 		sRepo.Owner = strings.ToLower(sRepo.Owner)
 		repoObjects = append(repoObjects, sRepo)
-		if option.DBType == "sqlite" {
+		if option.UsesGoCore() {
 			obtainedRepos[sRepo.ID] = sRepo.ID
 		}
 	}
@@ -396,7 +396,7 @@ func getAccessibleRepoListCB(rsp http.ResponseWriter, r *http.Request) *appError
 		gRepo.Type = "grepo"
 		gRepo.Owner = strings.ToLower(gRepo.Owner)
 		repoObjects = append(repoObjects, gRepo)
-		if option.DBType == "sqlite" {
+		if option.UsesGoCore() {
 			obtainedRepos[gRepo.ID] = gRepo.ID
 		}
 	}
@@ -418,7 +418,7 @@ func getAccessibleRepoListCB(rsp http.ResponseWriter, r *http.Request) *appError
 		sRepo.Type = "grepo"
 		sRepo.Owner = "Organization"
 		repoObjects = append(repoObjects, sRepo)
-		if option.DBType == "sqlite" {
+		if option.UsesGoCore() {
 			obtainedRepos[sRepo.ID] = sRepo.ID
 		}
 	}
@@ -482,13 +482,13 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	if err != nil {
 		return &appError{nil, err.Error(), http.StatusBadRequest}
 	}
-	usesSQLite := repomgr.UsesSQLite()
-	if usesSQLite && len(fsBuf) < headerSize {
+	usesGoCore := repomgr.UsesGoCore()
+	if usesGoCore && len(fsBuf) < headerSize {
 		return &appError{nil, "Request body size invalid", http.StatusBadRequest}
 	}
 
 	for len(fsBuf) >= headerSize {
-		if len(fsBuf) == headerSize && !usesSQLite {
+		if len(fsBuf) == headerSize && !usesGoCore {
 			break
 		}
 		objID := string(fsBuf[:40])
@@ -502,7 +502,7 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 			msg := "Request body size invalid"
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
-		if usesSQLite && objSize == 0 {
+		if usesGoCore && objSize == 0 {
 			return &appError{nil, "", http.StatusInternalServerError}
 		}
 
@@ -594,7 +594,7 @@ func postCheckExistCB(rsp http.ResponseWriter, r *http.Request, existType checkE
 }
 
 func decodeSyncObjectIDs(body io.Reader) ([]string, error) {
-	if option.DBType != "sqlite" {
+	if !option.UsesGoCore() {
 		var ids []string
 		err := json.NewDecoder(body).Decode(&ids)
 		return ids, err
@@ -657,7 +657,7 @@ func packFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	var data bytes.Buffer
 	for i := 0; i < len(fsIDList); i++ {
 		if !utils.IsObjectIDValid(fsIDList[i]) {
-			if option.DBType == "sqlite" && data.Len() > 0 {
+			if option.UsesGoCore() && data.Len() > 0 {
 				writeObjectPack(rsp, &data, http.StatusBadRequest)
 				return nil
 			}
@@ -667,7 +667,7 @@ func packFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		var tmp bytes.Buffer
 		if err := fsmgr.ReadRaw(storeID, fsIDList[i], &tmp); err != nil {
 			err := fmt.Errorf("Failed to read fs %s:%s: %v", storeID, fsIDList[i], err)
-			if option.DBType == "sqlite" && data.Len() > 0 {
+			if option.UsesGoCore() && data.Len() > 0 {
 				log.Error(err)
 				writeObjectPack(rsp, &data, http.StatusInternalServerError)
 				return nil
@@ -721,7 +721,7 @@ func headCommitsMultiCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	}
 
 	sqlStr := "SELECT repo_id, commit_id FROM Branch WHERE name='master' AND repo_id IN (" + placeholders.String() + ")"
-	if option.DBType != "sqlite" {
+	if !option.UsesGoCore() {
 		sqlStr += " LOCK IN SHARE MODE"
 	}
 
@@ -772,9 +772,9 @@ func getCheckQuotaCB(rsp http.ResponseWriter, r *http.Request) *appError {
 
 	queries := r.URL.Query()
 	delta := queries.Get("delta")
-	sqliteDB := repomgr.UsesSQLite()
+	usesGoCore := repomgr.UsesGoCore()
 	invalidDelta := "Invalid delta parameter"
-	if sqliteDB {
+	if usesGoCore {
 		invalidDelta += "."
 	}
 	if delta == "" {
@@ -788,7 +788,7 @@ func getCheckQuotaCB(rsp http.ResponseWriter, r *http.Request) *appError {
 
 	ret, err := checkQuota(repoID, deltaNum)
 	if err != nil {
-		if sqliteDB {
+		if usesGoCore {
 			log.Warnf("failed to check quota: %v", err)
 			rsp.WriteHeader(http.StatusInternalServerError)
 			return nil
@@ -798,7 +798,7 @@ func getCheckQuotaCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return &appError{err, msg, http.StatusInternalServerError}
 	}
 	if ret == 1 {
-		if sqliteDB {
+		if usesGoCore {
 			rsp.WriteHeader(seafHTTPResNoQuota)
 			return nil
 		}
@@ -813,7 +813,7 @@ func getJWTTokenCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	vars := mux.Vars(r)
 	repoID := vars["repoid"]
 
-	if !option.EnableNotification && option.DBType != "sqlite" {
+	if !option.EnableNotification && !option.UsesGoCore() {
 		return &appError{nil, "", http.StatusNotFound}
 	}
 
@@ -895,8 +895,8 @@ func putSendBlockCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	}
 
 	var body io.Reader = r.Body
-	usesSQLite := repomgr.UsesSQLite()
-	if usesSQLite {
+	usesGoCore := repomgr.UsesGoCore()
+	if usesGoCore {
 		stream := bufio.NewReader(body)
 		if _, err := stream.Peek(1); err != nil {
 			return &appError{err, "", http.StatusBadRequest}
@@ -913,7 +913,7 @@ func putSendBlockCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	}
 
 	blockSize := r.ContentLength
-	if usesSQLite && blockSize < 0 {
+	if usesGoCore && blockSize < 0 {
 		blockSize, _ = blockmgr.Stat(storeID, blockID)
 	}
 	sendStatisticMsg(storeID, user, "sync-file-upload", uint64(blockSize))
@@ -1073,7 +1073,7 @@ func putCommitCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return &appError{nil, msg, http.StatusBadRequest}
 	}
 
-	if option.DBType == "sqlite" {
+	if option.UsesGoCore() {
 		err = commitmgr.SaveRaw(repoID, commitID, bytes.NewReader(data))
 	} else {
 		err = commitmgr.Save(commit)
@@ -1141,9 +1141,9 @@ func putUpdateBranchCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return appErr
 	}
 
-	usesSQLite := repomgr.UsesSQLite()
+	usesGoCore := repomgr.UsesGoCore()
 	appErr = checkPermission(r.Context(), repoID, user, "upload", false)
-	if appErr != nil && (usesSQLite || appErr.Code == http.StatusForbidden) {
+	if appErr != nil && (usesGoCore || appErr.Code == http.StatusForbidden) {
 		return appErr
 	}
 
@@ -1159,12 +1159,12 @@ func putUpdateBranchCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return &appError{err, "", http.StatusInternalServerError}
 	}
 
-	if usesSQLite && !newCommit.ParentID.Valid {
+	if usesGoCore && !newCommit.ParentID.Valid {
 		return &appError{nil, "", http.StatusBadRequest}
 	}
 	base, err := commitmgr.Load(repoID, newCommit.ParentID.String)
 	if err != nil {
-		if usesSQLite {
+		if usesGoCore {
 			return &appError{nil, "", http.StatusBadRequest}
 		}
 		err := fmt.Errorf("Failed to get commit %s for repo %s", newCommit.ParentID.String, repoID)
@@ -1188,7 +1188,7 @@ func putUpdateBranchCB(rsp http.ResponseWriter, r *http.Request) *appError {
 
 	if option.VerifyClientBlocks {
 		if body, err := checkBlocks(r.Context(), repo, base, newCommit); err != nil {
-			if usesSQLite {
+			if usesGoCore {
 				rsp.WriteHeader(seafHTTPResBlockMissing)
 				io.WriteString(rsp, body)
 				return nil
@@ -1243,7 +1243,7 @@ func checkBlocks(ctx context.Context, repo *repomgr.Repo, base, remote *commitmg
 	if len(aux.fileList) == 0 {
 		return "", nil
 	}
-	if repomgr.UsesSQLite() {
+	if repomgr.UsesGoCore() {
 		slices.Reverse(aux.fileList)
 	}
 
@@ -1391,20 +1391,20 @@ func getHeadCommit(rsp http.ResponseWriter, r *http.Request) *appError {
 	return nil
 }
 
-// SQLite sync clients expect the C fileserver's status-only authentication response.
+// Go core sync clients expect the C fileserver's status-only authentication response.
 var errSQLiteSyncAuth = errors.New("SQLite sync authentication rejected")
 
-func syncAuthError(usesSQLite bool, status int, message string) *appError {
-	if usesSQLite {
+func syncAuthError(usesGoCore bool, status int, message string) *appError {
+	if usesGoCore {
 		return &appError{Error: errSQLiteSyncAuth, Code: status}
 	}
 	return &appError{Message: message, Code: status}
 }
 
 func checkPermission(ctx context.Context, repoID, user, op string, skipCache bool) *appError {
-	usesSQLite := repomgr.UsesSQLite()
+	usesGoCore := repomgr.UsesGoCore()
 	var cacheKey string
-	if !usesSQLite {
+	if !usesGoCore {
 		cacheKey = fmt.Sprintf("%s:%s:%s", repoID, user, op)
 		if !skipCache {
 			if value, ok := permCache.Load(cacheKey); ok && value.(*permInfo) != nil {
@@ -1421,12 +1421,12 @@ func checkPermission(ctx context.Context, repoID, user, op string, skipCache boo
 			return &appError{nil, msg, http.StatusForbidden}
 		}
 		if status != repomgr.RepoStatusNormal && status != -1 {
-			return syncAuthError(usesSQLite, http.StatusForbidden, "")
+			return syncAuthError(usesGoCore, http.StatusForbidden, "")
 		}
 	}
 
-	if usesSQLite {
-		// The core owns SQLite share rules and can change a grant between requests.
+	if usesGoCore {
+		// The core owns share rules and can change a grant between requests.
 		rpcCtx, cancel := context.WithTimeout(ctx, option.DBOpTimeout)
 		defer cancel()
 		permission, err := rpcclient.CallContext(rpcCtx, "check_permission", repoID, user)
@@ -1455,17 +1455,17 @@ func checkPermission(ctx context.Context, repoID, user, op string, skipCache boo
 }
 
 func validateToken(r *http.Request, repoID string, skipCache bool) (string, *appError) {
-	usesSQLite := repomgr.UsesSQLite()
+	usesGoCore := repomgr.UsesGoCore()
 	token := r.Header.Get("Seafile-Repo-Token")
 	if token == "" {
 		token = utils.GetAuthorizationToken(r.Header)
 		if token == "" {
-			return "", syncAuthError(usesSQLite, http.StatusBadRequest, "token is null")
+			return "", syncAuthError(usesGoCore, http.StatusBadRequest, "token is null")
 		}
 	}
 
-	// SQLite revocations are committed by the separate core process.
-	if !skipCache && !usesSQLite {
+	// Token revocations are committed by the separate core process.
+	if !skipCache && !usesGoCore {
 		if value, ok := tokenCache.Load(token); ok {
 			if info, ok := value.(*tokenInfo); ok {
 				if info.repoID != repoID {
@@ -1485,14 +1485,14 @@ func validateToken(r *http.Request, repoID string, skipCache bool) (string, *app
 	}
 	if email == "" {
 		tokenCache.Delete(token)
-		if usesSQLite {
+		if usesGoCore {
 			return email, syncAuthError(true, http.StatusForbidden, "")
 		}
 		msg := fmt.Sprintf("Failed to get email by token %s", token)
 		return email, &appError{nil, msg, http.StatusForbidden}
 	}
 
-	if usesSQLite {
+	if usesGoCore {
 		return email, nil
 	}
 
@@ -1693,7 +1693,7 @@ func calculateSendObjectList(ctx context.Context, repo *repomgr.Repo, serverHead
 		}
 		return nil, err
 	}
-	if option.DBType == "sqlite" {
+	if option.UsesGoCore() {
 		// The C traversal prepends each discovered object, including the root.
 		slices.Reverse(info.results)
 	}

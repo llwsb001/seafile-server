@@ -43,8 +43,8 @@ func checkQuota(repoID string, delta int64) (int, error) {
 		err := fmt.Errorf("repo %s has no owner", repoID)
 		return -1, err
 	}
-	sqliteDB := repomgr.UsesSQLite()
-	if sqliteDB {
+	usesGoCore := repomgr.UsesGoCore()
+	if usesGoCore {
 		user = strings.ToLower(user)
 		if strings.Contains(user, "dtable@seafile") {
 			return 0, nil
@@ -64,7 +64,7 @@ func checkQuota(repoID string, delta int64) (int, error) {
 		err := fmt.Errorf("failed to get user usage: %v", err)
 		return -1, err
 	}
-	if (sqliteDB && delta > math.MaxInt64-usage) || usage+delta >= quota {
+	if (usesGoCore && delta > math.MaxInt64-usage) || usage+delta >= quota {
 		return 1, nil
 	}
 
@@ -89,7 +89,7 @@ func getUserQuota(user string) (int64, error) {
 
 	if quota <= 0 {
 		quota = option.DefaultQuota
-		if sqliteDB {
+		if sqliteDB || option.UsesGoCore() {
 			if override, ok := seafserver.SQLiteDefaultQuotaOverride(ctx, seafileDB); ok {
 				return override, nil
 			}

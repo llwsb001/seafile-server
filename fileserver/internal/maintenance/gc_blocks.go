@@ -11,22 +11,29 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 )
 
 // CollectGCBlocks requires a stopped installation. Each store publishes its
 // history boundary before any block referenced by old history can disappear.
 func (s *Store) CollectGCBlocks(ctx context.Context, opts GCOptions, output io.Writer) error {
-	fmt.Fprintln(output, "Database is SQLite, use offline GC.")
+	fmt.Fprintf(output, "Database is %s, use offline GC.\n", s.databaseName())
 	ids, err := s.gcRepoIDs(ctx, opts.RepoIDs, opts.Prefix)
 	if err != nil {
 		return err
 	}
-	db, err := seafserver.OpenSQLiteReadWrite(filepath.Join(s.dataDir, "seafile.db"))
-	if err != nil {
-		return err
+	db := s.db
+	if !dbutil.MySQL(db) {
+		var err error
+		db, err = seafserver.OpenSQLiteReadWrite(filepath.Join(s.dataDir, "seafile.db"))
+		if err != nil {
+			return err
+		}
+		defer db.Close()
 	}
-	defer db.Close()
 	root, err := filepath.EvalSymlinks(s.dataDir)
 	if err != nil {
 		return err
@@ -99,13 +106,20 @@ func applyGCPlan(ctx context.Context, db *sql.DB, plan gcPlan, before []string, 
 		return 0, err
 	}
 	if !slices.Equal(before, actual) {
-		return 0, errors.New("SQLite references changed during offline GC")
+		return 0, errors.New("repository references changed during offline GC")
+	}
+	cutoff := "INSERT INTO RepoValidSince (repo_id, timestamp) VALUES (?, ?) "
+	if dbutil.MySQL(db) {
+		cutoff += "ON DUPLICATE KEY UPDATE timestamp = GREATEST(COALESCE(timestamp, 0), VALUES(timestamp))"
+		// Invalidate uploads started before this collection, including virtual views.
+		if _, err := tx.ExecContext(ctx, "REPLACE INTO GCID(repo_id,gc_id) VALUES(?,?)", plan.repo.ID, uuid.NewString()); err != nil {
+			return 0, err
+		}
+	} else {
+		cutoff += "ON CONFLICT (repo_id) DO UPDATE SET timestamp = excluded.timestamp WHERE RepoValidSince.timestamp IS NULL OR RepoValidSince.timestamp < excluded.timestamp"
 	}
 	for _, id := range sortedStringKeys(plan.cutoffs) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO RepoValidSince (repo_id, timestamp) VALUES (?, ?)
-			ON CONFLICT (repo_id) DO UPDATE SET timestamp = excluded.timestamp
-			WHERE RepoValidSince.timestamp IS NULL OR RepoValidSince.timestamp < excluded.timestamp`,
-			id, plan.cutoffs[id]); err != nil {
+		if _, err := tx.ExecContext(ctx, cutoff, id, plan.cutoffs[id]); err != nil {
 			return 0, fmt.Errorf("publish history boundary for %s: %w", id, err)
 		}
 	}
@@ -141,15 +155,15 @@ func gcReferences(ctx context.Context, db queryRows, origin string) ([]string, e
 	// JSON retains NULL distinctly and avoids delimiter collisions in row comparisons.
 	const query = `WITH ids AS (
 		SELECT ? AS id UNION SELECT repo_id FROM VirtualRepo WHERE origin_repo = ?
-	) SELECT row FROM (
-		SELECT json_array('Repo', repo_id) AS row FROM Repo WHERE repo_id IN ids
-		UNION ALL SELECT json_array('Branch', repo_id, name, commit_id) FROM Branch WHERE repo_id IN ids
-		UNION ALL SELECT json_array('VirtualRepo', repo_id, origin_repo, path, base_commit) FROM VirtualRepo WHERE repo_id IN ids
-		UNION ALL SELECT json_array('RepoTrash', repo_id, head_id) FROM RepoTrash WHERE repo_id IN ids
-		UNION ALL SELECT json_array('RepoHistoryLimit', repo_id, days) FROM RepoHistoryLimit WHERE repo_id IN ids
-		UNION ALL SELECT json_array('RepoValidSince', repo_id, timestamp) FROM RepoValidSince WHERE repo_id IN ids
+	) SELECT ref_json FROM (
+		SELECT json_array('Repo', repo_id) AS ref_json FROM Repo WHERE repo_id IN (SELECT id FROM ids)
+		UNION ALL SELECT json_array('Branch', repo_id, name, commit_id) FROM Branch WHERE repo_id IN (SELECT id FROM ids)
+		UNION ALL SELECT json_array('VirtualRepo', repo_id, origin_repo, path, base_commit) FROM VirtualRepo WHERE repo_id IN (SELECT id FROM ids)
+		UNION ALL SELECT json_array('RepoTrash', repo_id, head_id) FROM RepoTrash WHERE repo_id IN (SELECT id FROM ids)
+		UNION ALL SELECT json_array('RepoHistoryLimit', repo_id, days) FROM RepoHistoryLimit WHERE repo_id IN (SELECT id FROM ids)
+		UNION ALL SELECT json_array('RepoValidSince', repo_id, timestamp) FROM RepoValidSince WHERE repo_id IN (SELECT id FROM ids)
 		UNION ALL SELECT json_array('SeafileConf', cfg_key, value) FROM SeafileConf WHERE cfg_group = 'history'
-	) ORDER BY row`
+	) refs ORDER BY ref_json`
 	rows, err := db.QueryContext(ctx, query, origin, origin)
 	if err != nil {
 		return nil, err

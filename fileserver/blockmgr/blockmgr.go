@@ -26,7 +26,7 @@ func Read(repoID string, blockID string, w io.Writer) error {
 
 // Write writes block to storage backend.
 func Write(repoID string, blockID string, r io.Reader) error {
-	err := store.Write(repoID, blockID, r, option.DBType == "sqlite")
+	err := store.Write(repoID, blockID, r, option.UsesGoCore())
 	if err != nil {
 		return err
 	}

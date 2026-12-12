@@ -381,7 +381,7 @@ func NewDirent(id string, name string, mode uint32, mtime int64, modifier string
 
 // NewSeafdir initializes a SeafDir object
 func NewSeafdir(version int, entries []*SeafDirent) (*SeafDir, error) {
-	if version == 0 && option.DBType == "sqlite" {
+	if version == 0 && option.UsesGoCore() {
 		return nil, errLegacyObjectWrite
 	}
 	dir := new(SeafDir)
@@ -405,7 +405,7 @@ func NewSeafdir(version int, entries []*SeafDirent) (*SeafDir, error) {
 
 // NewSeafile initializes a Seafile object
 func NewSeafile(version int, fileSize int64, blkIDs []string) (*Seafile, error) {
-	if version == 0 && option.DBType == "sqlite" {
+	if version == 0 && option.UsesGoCore() {
 		return nil, errLegacyObjectWrite
 	}
 	seafile := new(Seafile)
@@ -595,7 +595,7 @@ func ReadRaw(repoID string, objID string, w io.Writer) error {
 
 // WriteRaw writes data in binary format to storage backend.
 func WriteRaw(repoID string, objID string, r io.Reader) error {
-	err := store.Write(repoID, objID, r, option.DBType == "sqlite")
+	err := store.Write(repoID, objID, r, option.UsesGoCore())
 	if err != nil {
 		return err
 	}

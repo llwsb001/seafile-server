@@ -12,9 +12,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 	"gopkg.in/ini.v1"
@@ -43,9 +43,9 @@ func run(ctx context.Context, args []string) error {
 	flags.StringVar(&pidFile, "P", "", "PID file path")
 	flags.BoolVar(&foreground, "f", false, "run in the foreground")
 	flags.BoolVar(&foreground, "foreground", false, "run in the foreground")
-	flags.BoolVar(&testConfig, "t", false, "validate the SQLite configuration without starting the server")
-	flags.BoolVar(&testConfig, "test", false, "validate the SQLite configuration without starting the server")
-	flags.BoolVar(&enableShareWrites, "enable-share-writes", false, "enable ordinary SQLite share writes")
+	flags.BoolVar(&testConfig, "t", false, "validate the database configuration without starting the server")
+	flags.BoolVar(&testConfig, "test", false, "validate the database configuration without starting the server")
+	flags.BoolVar(&enableShareWrites, "enable-share-writes", false, "enable ordinary share writes")
 	flags.BoolVar(&enableManagementRPCs, "enable-management-rpcs", false, "enable management RPCs on a private socket")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -74,24 +74,12 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load %s: %w", confPath, err)
 	}
-	if !strings.EqualFold(config.Section("database").Key("type").String(), "sqlite") {
-		return errors.New("the Go server requires database type sqlite")
-	}
-	dbPath := filepath.Join(dataDir, "seafile.db")
-	db, err := seafserver.OpenSQLiteReadOnly(ctx, dbPath)
+	stores, err := seafserver.OpenStores(ctx, config.Section("database").Key("type").String(), confDir, dataDir, ccnetDir)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-
-	var identity *seafserver.Identity
-	if ccnetDir != "" {
-		identity, err = seafserver.OpenIdentityReadOnly(ctx, ccnetDir)
-		if err != nil {
-			return err
-		}
-		defer identity.Close()
-	}
+	defer stores.Close()
+	db, identity := stores.Core, stores.Identity
 	tokenMode, tokenTTL, err := webTokenSettings(confData, os.Getenv("ENABLE_GO_FILESERVER"))
 	if err != nil {
 		return fmt.Errorf("load Web access token settings from %s: %w", confPath, err)
@@ -100,6 +88,13 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	if dbutil.MySQL(db) {
+		lock, err := dbutil.LockDataDir(dataDir, false)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
 	reader := seafserver.NewReader(db, dataDir)
 	serverConfig := seafserver.NewServerConfig(db, confData)
 	handlers := reader.RPCHandlers(serverConfig)
@@ -113,29 +108,26 @@ func run(ctx context.Context, args []string) error {
 		handlers["seafile_get_user_share_usage"] = quota.ShareUsageRPC(identity)
 		maps.Copy(handlers, reader.PermissionRPCHandlers(identity, cloudMode))
 		if enableManagementRPCs {
-			organizations, err := seafserver.OpenOrganizations(ccnetDir, identity)
+			organizations, err := stores.Organizations()
 			if err != nil {
 				return err
 			}
-			defer organizations.Close()
 			maps.Copy(handlers, organizations.RPCHandlers())
 		}
 	}
 	if enableShareWrites {
-		writer, err := seafserver.OpenShareWriter(dbPath)
+		writer, err := stores.Shares()
 		if err != nil {
 			return err
 		}
-		defer writer.Close()
 		maps.Copy(handlers, writer.RPCHandlers())
 	}
 	var passwords *seafserver.RepoPasswords
 	if enableManagementRPCs {
-		writer, err := seafserver.OpenSQLiteReadWrite(dbPath)
+		writer, err := stores.Writer(ctx)
 		if err != nil {
 			return err
 		}
-		defer writer.Close()
 		if err := reader.EnsureSystemDefaultRepo(ctx, writer, quota, dataDir); err != nil {
 			log.Printf("initialize default system library: %v", err)
 		}
@@ -172,17 +164,15 @@ func run(ctx context.Context, args []string) error {
 			fileHandlers, closeMoves := reader.FileWriteRPCHandlers(ctx, writer, identity, cloudMode, quota, passwords, limits)
 			defer closeMoves()
 			maps.Copy(handlers, fileHandlers)
-			groupManagement, err := seafserver.OpenGroupManagement(ccnetDir, writer)
+			groupManagement, err := stores.Groups(writer)
 			if err != nil {
 				return err
 			}
-			defer groupManagement.Close()
 			maps.Copy(handlers, groupManagement.RPCHandlers())
-			accounts, err := seafserver.OpenAccounts(ccnetDir, dbPath)
+			accounts, err := stores.Accounts()
 			if err != nil {
 				return err
 			}
-			defer accounts.Close()
 			maps.Copy(handlers, accounts.RPCHandlers())
 		}
 	}

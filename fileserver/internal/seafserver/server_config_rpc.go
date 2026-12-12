@@ -96,7 +96,7 @@ func setConfigRPC(db *sql.DB, kind configType) searpc.Handler {
 }
 
 func writeConfig(ctx context.Context, db *sql.DB, group, key, value string) error {
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		const lookup = "SELECT EXISTS (SELECT 1 FROM SeafileConf WHERE cfg_group = ? AND cfg_key = ?)"
 		var exists bool
 		if err := conn.QueryRowContext(ctx, lookup, group, key).Scan(&exists); err != nil {

@@ -45,7 +45,7 @@ func (r *Reader) editRepo(ctx context.Context, db *sql.DB, args []json.RawMessag
 		}
 
 		var commit *commitmgr.Commit
-		advanced, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+		advanced, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 			commit, err = r.newRepoEditCommit(ctx, repo, parent, name, description, user)
 			if err != nil {
 				return false, err

@@ -39,7 +39,7 @@ func encodeGroupIDs(ids []int) string {
 func (s *Identity) groupsInOrg(ctx context.Context, orgID int, groups []int) ([]int, error) {
 	const query = `SELECT group_id FROM OrgGroup WHERE org_id = ?
 AND group_id IN (SELECT value FROM json_each(?))`
-	rows, err := s.orgs.QueryContext(ctx, query, orgID, encodeGroupIDs(groups))
+	rows, err := s.orgs.QueryContext(ctx, readSQL(s.orgs, query), orgID, encodeGroupIDs(groups))
 	if err != nil {
 		return nil, err
 	}
@@ -57,9 +57,9 @@ AND group_id IN (SELECT value FROM json_each(?))`
 
 func (r *Reader) repoOrg(ctx context.Context, id string) (int, error) {
 	const query = `SELECT org_id FROM OrgRepo
-WHERE repo_id = COALESCE((SELECT origin_repo FROM VirtualRepo WHERE repo_id = ?1), ?1)`
+WHERE repo_id = COALESCE((SELECT origin_repo FROM VirtualRepo WHERE repo_id = ?), ?)`
 	var orgID int
-	err := r.db.QueryRowContext(ctx, query, id).Scan(&orgID)
+	err := r.db.QueryRowContext(ctx, query, id, id).Scan(&orgID)
 	return orgID, err
 }
 
@@ -67,9 +67,9 @@ func (r *Reader) sharedRepoAt(ctx context.Context, id string, path *string) (str
 	if path == nil {
 		return id, nil
 	}
-	const query = `SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND path = ? ORDER BY rowid LIMIT 1`
+	const query = `SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND hex(path) = hex(?) ORDER BY rowid LIMIT 1`
 	var virtualID string
-	err := r.db.QueryRowContext(ctx, query, id, *path).Scan(&virtualID)
+	err := r.db.QueryRowContext(ctx, readSQL(r.db, query), id, *path).Scan(&virtualID)
 	return virtualID, err
 }
 

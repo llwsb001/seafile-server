@@ -26,7 +26,7 @@ func (r *Reader) createEncryptedRepo(ctx context.Context, db *sql.DB, args []jso
 	}
 	var rejected *searpc.RPCError
 	failure := "Failed to add repo."
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		var exists bool
 		if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM Repo WHERE repo_id = ?)", *id).Scan(&exists); err != nil {
 			return false, err

@@ -102,7 +102,7 @@ func (r *Reader) createDirectoryShare(ctx context.Context, db *sql.DB, share dir
 	name := path.Base(share.path)
 	var repoID string
 	var rpcErr *searpc.RPCError
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		repoID, rpcErr = r.createVirtualRepoInTx(ctx, conn, share.repo, share.path, name, name, password)
 		if rpcErr != nil {
 			return false, nil
@@ -111,7 +111,7 @@ func (r *Reader) createDirectoryShare(ctx context.Context, db *sql.DB, share dir
 			_, err := conn.ExecContext(ctx, insertGroupShareSQL, repoID, share.group, share.owner, share.permission)
 			return err == nil, err
 		}
-		_, err := conn.ExecContext(ctx, insertPersonalShareSQL, repoID, asciiLower(share.owner), asciiLower(share.user), share.permission)
+		_, err := conn.ExecContext(ctx, insertPersonalShareSQL, repoID, asciiLower(share.owner), asciiLower(share.user), share.permission, repoID, asciiLower(share.owner), asciiLower(share.user))
 		return err == nil, err
 	})
 	if rpcErr != nil {
@@ -128,7 +128,7 @@ func (r *Reader) createDirectoryShare(ctx context.Context, db *sql.DB, share dir
 }
 
 func (s directoryShare) change(ctx context.Context, db *sql.DB, action directoryShareAction, group bool) (string, error) {
-	const virtualPath = "repo_id IN (SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND path = ?)"
+	const virtualPath = "repo_id IN (SELECT repo_id FROM VirtualRepo WHERE origin_repo = ? AND hex(path) = hex(?))"
 	switch {
 	case group && action == directoryShareRemove:
 		_, err := db.ExecContext(ctx, "DELETE FROM RepoGroup WHERE "+virtualPath+" AND group_id = ? AND user_name = ?",

@@ -2,7 +2,6 @@ package seafserver
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"sync"
 	"time"
@@ -11,14 +10,14 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 )
 
-func (w *fileWriter) publishTransfer(ctx context.Context, task *fileMoveTask, write func(*sql.Conn) (bool, error)) error {
+func (w *fileWriter) publishTransfer(ctx context.Context, task *fileMoveTask, write func(*writeConn) (bool, error)) error {
 	locked := false
 	defer func() {
 		if locked {
 			task.mu.Unlock()
 		}
 	}()
-	_, err := withSQLiteWrite(ctx, w.db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, w.db, func(conn *writeConn) (bool, error) {
 		// Once SQLite grants the write lock, serialize cancellation with publication.
 		if task != nil {
 			task.mu.Lock()

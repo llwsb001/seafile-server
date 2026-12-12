@@ -1,4 +1,4 @@
-// Package maintenance reads SQLite repositories and their filesystem-backed objects.
+// Package maintenance reads repositories and their filesystem-backed objects.
 package maintenance
 
 import (
@@ -14,7 +14,9 @@ import (
 
 	"github.com/haiwen/seafile-server/fileserver/commitmgr"
 	"github.com/haiwen/seafile-server/fileserver/fsmgr"
+	"github.com/haiwen/seafile-server/fileserver/internal/dbutil"
 	"github.com/haiwen/seafile-server/fileserver/objstore"
+	"github.com/haiwen/seafile-server/fileserver/option"
 	"github.com/haiwen/seafile-server/fileserver/utils"
 	"gopkg.in/ini.v1"
 )
@@ -24,11 +26,12 @@ type Repo struct {
 	ID, StoreID, HeadID string
 }
 
-// Store reads the SQLite database and three companion object stores.
+// Store reads the metadata database and three companion object stores.
 type Store struct {
 	*objectStores
 	db          *sql.DB
 	snapshotDir string
+	lock        *os.File
 	defaultDays int
 	write       bool
 }
@@ -49,32 +52,60 @@ func openObjectStores(dataDir string) *objectStores {
 	}
 }
 
-// Open opens a stopped local SQLite installation for maintenance.
+// Open opens a stopped local installation for maintenance.
 func Open(ctx context.Context, dataDir, configDir string) (*Store, error) {
-	return openSQLiteMaintenance(ctx, dataDir, configDir, false)
+	return openMaintenance(ctx, dataDir, configDir, false)
 }
 
-// OpenForRepair opens a stopped SQLite installation for explicit repair.
+// OpenForRepair opens a stopped installation for explicit repair.
 func OpenForRepair(ctx context.Context, dataDir, configDir string) (*Store, error) {
-	return openSQLiteMaintenance(ctx, dataDir, configDir, true)
+	return openMaintenance(ctx, dataDir, configDir, true)
 }
 
-func openSQLiteMaintenance(ctx context.Context, dataDir, configDir string, write bool) (*Store, error) {
+func openMaintenance(ctx context.Context, dataDir, configDir string, write bool) (*Store, error) {
 	conf, err := loadMaintenanceConfig(dataDir, configDir)
 	if err != nil {
 		return nil, err
 	}
 
-	if !strings.EqualFold(conf.Section("database").Key("type").String(), "sqlite") {
-		return nil, errors.New("maintenance requires database type sqlite")
-	}
+	engine := strings.ToLower(conf.Section("database").Key("type").String())
 	path := filepath.Join(dataDir, "seafile.db")
 	var db *sql.DB
 	var snapshotDir string
-	if write {
-		db, err = openRepairDB(ctx, path)
-	} else {
-		db, snapshotDir, err = openSQLiteSnapshot(ctx, path)
+	var lock *os.File
+	switch engine {
+	case "mysql":
+		if configDir == "" {
+			configDir = dataDir
+		}
+		opt, configErr := option.ReadDBOption(configDir)
+		if configErr != nil {
+			return nil, configErr
+		}
+		if opt.DBEngine != "mysql" {
+			return nil, errors.New("database configuration changed during startup")
+		}
+		db, err = dbutil.OpenMySQL(ctx, opt, opt.SeafileDbName, true)
+		if err != nil {
+			return nil, err
+		}
+		if err := dbutil.Verify(ctx, db, nil); err != nil {
+			db.Close()
+			return nil, err
+		}
+		lock, err = dbutil.LockDataDir(dataDir, true)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+	case "sqlite":
+		if write {
+			db, err = openRepairDB(ctx, path)
+		} else {
+			db, snapshotDir, err = openSQLiteSnapshot(ctx, path)
+		}
+	default:
+		return nil, errors.New("maintenance requires database type sqlite or mysql")
 	}
 	if err != nil {
 		return nil, err
@@ -83,6 +114,7 @@ func openSQLiteMaintenance(ctx context.Context, dataDir, configDir string, write
 		objectStores: openObjectStores(dataDir),
 		db:           db,
 		snapshotDir:  snapshotDir,
+		lock:         lock,
 		defaultDays:  conf.Section("history").Key("keep_days").MustInt(-1),
 		write:        write,
 	}, nil
@@ -110,12 +142,23 @@ func loadMaintenanceConfig(dataDir, configDir string) (*ini.File, error) {
 	return conf, nil
 }
 
-// Close closes the database connection pool.
-func (s *Store) Close() error {
-	return errors.Join(s.db.Close(), closeSQLiteSnapshot(s.snapshotDir))
+func (s *Store) databaseName() string {
+	if dbutil.MySQL(s.db) {
+		return "MySQL"
+	}
+	return "SQLite"
 }
 
-// RepoIDs returns the active repositories in the requested SQLite LIKE selection.
+// Close closes the database connection pool.
+func (s *Store) Close() error {
+	err := errors.Join(s.db.Close(), closeSQLiteSnapshot(s.snapshotDir))
+	if s.lock != nil {
+		err = errors.Join(err, s.lock.Close())
+	}
+	return err
+}
+
+// RepoIDs returns the active repositories in the requested LIKE selection.
 func (s *Store) RepoIDs(ctx context.Context, prefix *string) ([]string, error) {
 	query := "SELECT repo_id FROM Repo"
 	var args []any

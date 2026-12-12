@@ -18,6 +18,7 @@ import (
 type Accounts struct {
 	db                           *sql.DB
 	usersPath, coreURI, groupURI string
+	coreSchema                   string
 }
 
 // OpenAccounts opens the writable local account database.
@@ -128,7 +129,7 @@ func (a *Accounts) updateRole(ctx context.Context, args []json.RawMessage) (any,
 	if email == nil || role == nil {
 		return -1, nil
 	}
-	_, err := withSQLiteWrite(ctx, a.db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, a.db, func(conn *writeConn) (bool, error) {
 		update, err := conn.ExecContext(ctx, "UPDATE UserRole SET role = ? WHERE email = ?", *role, *email)
 		if err != nil {
 			return false, err
@@ -148,7 +149,7 @@ func (a *Accounts) remove(ctx context.Context, args []json.RawMessage) (any, *se
 	if email == nil {
 		return -1, rpcError(errCCNetInternal, "Email can not be NULL")
 	}
-	_, err := withSQLiteWrite(ctx, a.db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, a.db, func(conn *writeConn) (bool, error) {
 		if _, err := conn.ExecContext(ctx, "DELETE FROM UserRole WHERE email = ?", *email); err != nil {
 			return false, err
 		}
@@ -170,17 +171,23 @@ func (a *Accounts) rename(ctx context.Context, args []json.RawMessage) (any, *se
 		return -1, rpcError(errCCNetInternal, "Bad arguments")
 	}
 	// This short-lived pool confines the attached schemas to this operation.
-	db, err := OpenSQLiteReadWrite(a.usersPath)
-	if err != nil {
-		return -1, nil
-	}
-	defer db.Close()
-	_, err = withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
-		if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS core", a.coreURI); err != nil {
-			return false, err
+	db := a.db
+	var err error
+	if a.coreSchema == "" {
+		db, err = OpenSQLiteReadWrite(a.usersPath)
+		if err != nil {
+			return -1, nil
 		}
-		if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS groups", a.groupURI); err != nil {
-			return false, err
+		defer db.Close()
+	}
+	_, err = withWrite(ctx, db, func(conn *writeConn) (bool, error) {
+		if !conn.mysql {
+			if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS core", a.coreURI); err != nil {
+				return false, err
+			}
+			if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS groups", a.groupURI); err != nil {
+				return false, err
+			}
 		}
 		for _, query := range []string{
 			"UPDATE core.RepoOwner SET owner_id = ? WHERE owner_id = ?",
@@ -193,6 +200,10 @@ func (a *Accounts) rename(ctx context.Context, args []json.RawMessage) (any, *se
 			"UPDATE main.UserRole SET email = ? WHERE email = ?",
 			"UPDATE core.UserQuota SET user = ? WHERE user = ?",
 		} {
+			if conn.mysql {
+				// The ccnet tables are in the default schema. coreSchema is validated at connection setup.
+				query = strings.NewReplacer("main.", "", "groups.", "", "core.", a.coreSchema).Replace(query)
+			}
 			if _, err := conn.ExecContext(ctx, query, *newEmail, *oldEmail); err != nil {
 				return false, err
 			}
@@ -296,7 +307,7 @@ func (a *Accounts) page(ctx context.Context, condition string, start, limit int,
 	query := accountColumns + "NULL" + accountTables + " WHERE " + condition + " ORDER BY e.id"
 	if start != -1 || limit != -1 {
 		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, start)
+		args = append(args, pageLimit(limit), max(start, 0))
 	}
 	return a.queryList(ctx, query, args)
 }

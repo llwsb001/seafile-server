@@ -2,7 +2,6 @@ package seafserver
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -156,7 +155,7 @@ func (w *fileWriter) publishMove(ctx context.Context, from, to *fileTree, fromDe
 	if err != nil {
 		return err
 	}
-	return w.publishTransfer(ctx, task, func(conn *sql.Conn) (bool, error) {
+	return w.publishTransfer(ctx, task, func(conn *writeConn) (bool, error) {
 		if _, err := publishFileWrite(ctx, conn, to.repo.HeadCommitID, toCommit); err != nil {
 			return false, err
 		}

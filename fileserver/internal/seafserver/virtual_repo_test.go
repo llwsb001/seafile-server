@@ -58,7 +58,7 @@ func virtualTestOrigin(t *testing.T) (*Reader, *sql.DB, string) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	if _, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		err := publishInitialRepo(ctx, conn, commit, testVirtualOwner)
 		return err == nil, err
 	}); err != nil {

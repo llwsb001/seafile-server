@@ -54,7 +54,7 @@ func (s *GroupManagement) createGroup(ctx context.Context, args []json.RawMessag
 	}
 	parent := intArgument(args, 3)
 	var id int64
-	ok, err := withSQLiteWrite(ctx, s.groups, func(conn *sql.Conn) (bool, error) {
+	ok, err := withWrite(ctx, s.groups, func(conn *writeConn) (bool, error) {
 		var err error
 		id, err = insertGroup(ctx, conn, "main", *name, *user, parent)
 		return err == nil, err
@@ -65,8 +65,12 @@ func (s *GroupManagement) createGroup(ctx context.Context, args []json.RawMessag
 	return id, nil
 }
 
-func insertGroup(ctx context.Context, conn *sql.Conn, schema, name, user string, parent int) (int64, error) {
-	insert := `INSERT INTO ` + schema + `."Group" (group_name, creator_name, timestamp, parent_group_id) VALUES (?, ?, ?, ?)`
+func insertGroup(ctx context.Context, conn *writeConn, schema, name, user string, parent int) (int64, error) {
+	schema += "."
+	if conn.mysql {
+		schema = ""
+	}
+	insert := `INSERT INTO ` + schema + `"Group" (group_name, creator_name, timestamp, parent_group_id) VALUES (?, ?, ?, ?)`
 	creator := asciiLower(user)
 	result, err := conn.ExecContext(ctx, insert, name, creator, time.Now().UnixMicro(), parent)
 	if err != nil {
@@ -77,7 +81,7 @@ func insertGroup(ctx context.Context, conn *sql.Conn, schema, name, user string,
 		return 0, err
 	}
 	if user != "system admin" {
-		if _, err := conn.ExecContext(ctx, "INSERT INTO "+schema+".GroupUser (group_id, user_name, is_staff) VALUES (?, ?, 1)", id, creator); err != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO "+schema+"GroupUser (group_id, user_name, is_staff) VALUES (?, ?, 1)", id, creator); err != nil {
 			return 0, err
 		}
 	}
@@ -85,13 +89,13 @@ func insertGroup(ctx context.Context, conn *sql.Conn, schema, name, user string,
 	path := strconv.FormatInt(id, 10)
 	if parent > 0 {
 		var parentPath string
-		if err := conn.QueryRowContext(ctx, "SELECT path FROM "+schema+".GroupStructure WHERE group_id = ?", parent).Scan(&parentPath); err != nil {
+		if err := conn.QueryRowContext(ctx, "SELECT path FROM "+schema+"GroupStructure WHERE group_id = ?", parent).Scan(&parentPath); err != nil {
 			return 0, err
 		}
 		path = parentPath + ", " + path
 	}
 	if parent == -1 || parent > 0 {
-		if _, err := conn.ExecContext(ctx, "INSERT INTO "+schema+".GroupStructure (group_id, path) VALUES (?, ?)", id, path); err != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO "+schema+"GroupStructure (group_id, path) VALUES (?, ?)", id, path); err != nil {
 			return 0, err
 		}
 	}
@@ -103,7 +107,7 @@ func (s *GroupManagement) removeGroup(ctx context.Context, args []json.RawMessag
 	if id <= 0 {
 		return -1, rpcError(errCCNetInternal, "Invalid group_id parameter")
 	}
-	ok, err := withSQLiteWrite(ctx, s.groups, func(conn *sql.Conn) (bool, error) {
+	ok, err := withWrite(ctx, s.groups, func(conn *writeConn) (bool, error) {
 		var children bool
 		const hasChildren = `SELECT EXISTS (SELECT 1 FROM "Group" WHERE parent_group_id = ?)`
 		if err := conn.QueryRowContext(ctx, hasChildren, id).Scan(&children); err != nil || children {
@@ -158,7 +162,7 @@ func (s *GroupManagement) quitGroup(ctx context.Context, args []json.RawMessage)
 
 func (s *GroupManagement) changeMember(ctx context.Context, id int, removeSelf bool, message, query, member string) (any, *searpc.RPCError) {
 	var missing bool
-	ok, err := withSQLiteWrite(ctx, s.groups, func(conn *sql.Conn) (bool, error) {
+	ok, err := withWrite(ctx, s.groups, func(conn *writeConn) (bool, error) {
 		const exists = `SELECT NOT EXISTS (SELECT 1 FROM "Group" WHERE group_id = ?)`
 		if err := conn.QueryRowContext(ctx, exists, id).Scan(&missing); err != nil || missing || removeSelf {
 			return false, err
@@ -221,9 +225,9 @@ func (s *GroupManagement) removeRepoGroup(ctx context.Context, args []json.RawMe
 		return -1, rpcError(errBadArgs, "Wrong group id argument")
 	}
 	user := stringArgument(args, 1)
-	const query = "DELETE FROM RepoGroup WHERE group_id = ?1 AND (?2 IS NULL OR user_name = ?2)"
-	_, err := withSQLiteWrite(ctx, s.shares, func(conn *sql.Conn) (bool, error) {
-		_, err := conn.ExecContext(ctx, query, id, user)
+	const query = "DELETE FROM RepoGroup WHERE group_id = ? AND (? IS NULL OR user_name = ?)"
+	_, err := withWrite(ctx, s.shares, func(conn *writeConn) (bool, error) {
+		_, err := conn.ExecContext(ctx, query, id, user, user)
 		return err == nil, err
 	})
 	if err != nil {
@@ -234,7 +238,7 @@ func (s *GroupManagement) removeRepoGroup(ctx context.Context, args []json.RawMe
 }
 
 func execGroupMutation(ctx context.Context, db *sql.DB, message, query string, args ...any) (any, *searpc.RPCError) {
-	_, err := withSQLiteWrite(ctx, db, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, db, func(conn *writeConn) (bool, error) {
 		_, err := conn.ExecContext(ctx, query, args...)
 		return err == nil, err
 	})

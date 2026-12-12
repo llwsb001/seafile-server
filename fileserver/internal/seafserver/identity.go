@@ -37,6 +37,9 @@ func OpenIdentityReadOnly(ctx context.Context, configDir string) (*Identity, err
 
 // Close releases the identity database handles.
 func (s *Identity) Close() error {
+	if s.users != nil && s.users == s.groups && s.groups == s.orgs {
+		return s.users.Close()
+	}
 	var errorsOnClose []error
 	for _, db := range []*sql.DB{s.users, s.groups, s.orgs} {
 		if db != nil {
@@ -148,7 +151,7 @@ func (s *Identity) groupsByUser(ctx context.Context, user string, includeAncesto
 }
 
 func (s *Identity) readGroups(ctx context.Context, query string, lowerCreator bool, args ...any) ([]groupInfo, error) {
-	rows, err := s.groups.QueryContext(ctx, query, args...)
+	rows, err := s.groups.QueryContext(ctx, readSQL(s.groups, query), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +183,7 @@ func (s *Identity) groupMembers(ctx context.Context, groupID, start, limit int) 
 	params := []any{groupID}
 	if limit != -1 {
 		query += " LIMIT ? OFFSET ?"
-		params = append(params, limit, max(start, 0))
+		params = append(params, pageLimit(limit), max(start, 0))
 	}
 	members, err := s.readGroupMembers(ctx, query, params...)
 	// The C RPC reverses the rows after SQLite selects the page.
@@ -189,7 +192,7 @@ func (s *Identity) groupMembers(ctx context.Context, groupID, start, limit int) 
 }
 
 func (s *Identity) readGroupMembers(ctx context.Context, query string, args ...any) ([]groupMember, error) {
-	rows, err := s.groups.QueryContext(ctx, query, args...)
+	rows, err := s.groups.QueryContext(ctx, readSQL(s.groups, query), args...)
 	if err != nil {
 		return nil, err
 	}

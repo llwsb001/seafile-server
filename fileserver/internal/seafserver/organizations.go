@@ -69,7 +69,7 @@ func (s *Organizations) createOrg(ctx context.Context, args []json.RawMessage) (
 		return badOrgArgs(-1)
 	}
 	var id int64
-	_, err := withSQLiteWrite(ctx, s.orgs, func(conn *sql.Conn) (bool, error) {
+	_, err := withWrite(ctx, s.orgs, func(conn *writeConn) (bool, error) {
 		result, err := conn.ExecContext(ctx,
 			"INSERT INTO Organization (org_name, url_prefix, creator, ctime) VALUES (?, ?, ?, ?)",
 			*name, *prefix, *creator, time.Now().UnixMicro())

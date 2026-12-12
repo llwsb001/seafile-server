@@ -31,7 +31,7 @@ func (p *countedUpload) Read(buf []byte) (int, error) {
 
 func uploadHTTPHandler(next appHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !repomgr.UsesSQLite() {
+		if !repomgr.UsesGoCore() {
 			next.ServeHTTP(w, r)
 			return
 		}

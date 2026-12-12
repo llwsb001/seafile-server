@@ -25,7 +25,7 @@ func NewUserQuota(db *sql.DB, config *ServerConfig) *UserQuota {
 func (q *UserQuota) get(ctx context.Context, user string) int64 {
 	var quota sql.NullInt64
 	const query = "SELECT CAST(quota AS INTEGER) FROM UserQuota WHERE user = ?"
-	if err := q.db.QueryRowContext(ctx, query, user).Scan(&quota); err == nil && quota.Valid && quota.Int64 > 0 {
+	if err := q.db.QueryRowContext(ctx, readSQL(q.db, query), user).Scan(&quota); err == nil && quota.Valid && quota.Int64 > 0 {
 		return quota.Int64
 	}
 	value, ok := q.config.String(ctx, "quota", "default")
@@ -50,7 +50,7 @@ const quotaUsageJoin = " FROM RepoOwner o LEFT JOIN VirtualRepo v ON o.repo_id =
 func (q *UserQuota) usage(ctx context.Context, user string) (int64, error) {
 	var usage int64
 	const query = "SELECT COALESCE(CAST(SUM(size) AS INTEGER), 0)" + quotaUsageJoin + " AND owner_id = ?"
-	err := q.db.QueryRowContext(ctx, query, user).Scan(&usage)
+	err := q.db.QueryRowContext(ctx, readSQL(q.db, query), user).Scan(&usage)
 	return usage, err
 }
 
@@ -62,7 +62,7 @@ type userQuotaUsage struct {
 func (q *UserQuota) listUsage(ctx context.Context) ([]userQuotaUsage, error) {
 	const query = "SELECT owner_id, COALESCE(CAST(SUM(size) AS INTEGER), 0)" + quotaUsageJoin +
 		" AND owner_id IS NOT NULL GROUP BY owner_id"
-	rows, err := q.db.QueryContext(ctx, query)
+	rows, err := q.db.QueryContext(ctx, readSQL(q.db, query))
 	if err != nil {
 		return nil, err
 	}

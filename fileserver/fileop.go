@@ -35,6 +35,7 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/commitmgr"
 	"github.com/haiwen/seafile-server/fileserver/diff"
 	"github.com/haiwen/seafile-server/fileserver/fsmgr"
+	"github.com/haiwen/seafile-server/fileserver/internal/chunking"
 	"github.com/haiwen/seafile-server/fileserver/internal/seafserver"
 	"github.com/haiwen/seafile-server/fileserver/internal/ziparchive"
 	"github.com/haiwen/seafile-server/fileserver/option"
@@ -1493,9 +1494,7 @@ func mkdirWithParents(repoID, parentDir, newDirPath, user string) error {
 		return nil
 	}
 	newRootID := headCommit.RootID
-	mtime := time.Now().Unix()
-	mode := (syscall.S_IFDIR | 0644)
-	dent := fsmgr.NewDirent(dirID, filepath.Base(absPath), uint32(mode), mtime, "", 0)
+	dent := directoryEntry(repo.Version, dirID, filepath.Base(absPath))
 
 	var names []string
 	rootID, _ = doPostMultiFiles(repo, newRootID, filepath.Dir(absPath), []*fsmgr.SeafDirent{dent}, user, false, &names)
@@ -1566,37 +1565,20 @@ func checkAndCreateDir(repo *repomgr.Repo, rootID, parentDir string, subFolders 
 	return absPath, dirID, nil
 }
 
+func directoryEntry(version int, id, name string) *fsmgr.SeafDirent {
+	// C uses bare S_IFDIR for legacy directories. Mode is part of the v0 ID.
+	mode := uint32(syscall.S_IFDIR)
+	if version != 0 {
+		mode |= 0644
+	}
+	return fsmgr.NewDirent(id, name, mode, time.Now().Unix(), "", 0)
+}
+
 func genDirRecursive(repo *repomgr.Repo, toPath []string) (string, error) {
-	if len(toPath) == 1 {
-		uniqueName := toPath[0]
-		mode := (syscall.S_IFDIR | 0644)
-		mtime := time.Now().Unix()
-		dent := fsmgr.NewDirent("", uniqueName, uint32(mode), mtime, "", 0)
-		newdir, err := fsmgr.NewSeafdir(1, []*fsmgr.SeafDirent{dent})
-		if err != nil {
-			err := fmt.Errorf("failed to new seafdir: %v", err)
-			return "", err
-		}
-		err = fsmgr.SaveSeafdir(repo.StoreID, newdir)
-		if err != nil {
-			err := fmt.Errorf("failed to save seafdir %s/%s", repo.ID, newdir.DirID)
-			return "", err
-		}
-
-		return newdir.DirID, nil
-	}
-
-	ret, err := genDirRecursive(repo, toPath[1:])
-	if err != nil {
-		err := fmt.Errorf("failed to generate dir recursive: %v", err)
-		return "", err
-	}
-	if ret != "" {
-		uniqueName := toPath[0]
-		mode := (syscall.S_IFDIR | 0644)
-		mtime := time.Now().Unix()
-		dent := fsmgr.NewDirent(ret, uniqueName, uint32(mode), mtime, "", 0)
-		newdir, err := fsmgr.NewSeafdir(1, []*fsmgr.SeafDirent{dent})
+	ret := fsmgr.EmptySha1
+	for i := len(toPath) - 1; i >= 0; i-- {
+		dent := directoryEntry(repo.Version, ret, toPath[i])
+		newdir, err := fsmgr.NewSeafdir(repo.Version, []*fsmgr.SeafDirent{dent})
 		if err != nil {
 			err := fmt.Errorf("failed to new seafdir: %v", err)
 			return "", err
@@ -2116,7 +2098,7 @@ func genCommitNeedRetry(repo *repomgr.Repo, base *commitmgr.Commit, commit *comm
 			return false, ErrConflict
 		}
 		roots := []string{base.RootID, currentHead.RootID, newRoot}
-		opt := new(mergeOptions)
+		opt := &mergeOptions{version: repo.Version}
 		opt.remoteRepoID = repoID
 		opt.remoteHead = commit.CommitID
 
@@ -2346,7 +2328,7 @@ func postMultiFilesRecursive(repo *repomgr.Repo, dirID, toPath, user string, den
 			err := fmt.Errorf("failed to add new entries: %v", err)
 			return "", err
 		}
-		newdir, err := fsmgr.NewSeafdir(1, olddir.Entries)
+		newdir, err := fsmgr.NewSeafdir(repo.Version, olddir.Entries)
 		if err != nil {
 			err := fmt.Errorf("failed to new seafdir: %v", err)
 			return "", err
@@ -2387,7 +2369,7 @@ func postMultiFilesRecursive(repo *repomgr.Repo, dirID, toPath, user string, den
 	}
 
 	if ret != "" {
-		newdir, err := fsmgr.NewSeafdir(1, entries)
+		newdir, err := fsmgr.NewSeafdir(repo.Version, entries)
 		if err != nil {
 			err := fmt.Errorf("failed to new seafdir: %v", err)
 			return "", err
@@ -2516,8 +2498,18 @@ func indexFileWorker(args ...any) error {
 	cryptKey := req.cryptKey
 
 	var size int64
+	var input io.Reader
 	if handler != nil {
 		size = handler.Size
+		if version == 0 {
+			f, err := handler.Open()
+			if err != nil {
+				resChan <- &indexFileResult{err: err}
+				return nil
+			}
+			defer f.Close()
+			input = f
+		}
 	} else {
 		f, err := os.Open(filePath)
 		if err != nil {
@@ -2533,10 +2525,24 @@ func indexFileWorker(args ...any) error {
 			return nil
 		}
 		size = fileInfo.Size()
+		input = f
 	}
 
 	if size == 0 {
 		resChan <- &indexFileResult{fileID: fsmgr.EmptySha1, size: 0}
+		return nil
+	}
+
+	if version == 0 {
+		ids, err := chunking.Index(ctx, input, size, 0, func(data []byte) (string, error) {
+			return writeChunk(repoID, data, int64(len(data)), cryptKey)
+		})
+		if err != nil {
+			resChan <- &indexFileResult{err: err}
+			return nil
+		}
+		id, err := writeSeafile(repoID, version, size, ids)
+		resChan <- &indexFileResult{fileID: id, size: size, err: err}
 		return nil
 	}
 
@@ -2964,7 +2970,7 @@ func updateDir(repoID, dirPath, newDirID, user, headID string) (string, error) {
 		return "", err
 	}
 
-	newDent := fsmgr.NewDirent(newDirID, dirName, (syscall.S_IFDIR | 0644), time.Now().Unix(), "", 0)
+	newDent := directoryEntry(repo.Version, newDirID, dirName)
 
 	gcID, err := repomgr.GetCurrentGCID(repo.StoreID)
 	if err != nil {
@@ -3034,7 +3040,7 @@ func putFileRecursive(repo *repomgr.Repo, dirID, toPath string, newDent *fsmgr.S
 			}
 		}
 
-		newdir, err := fsmgr.NewSeafdir(1, newEntries)
+		newdir, err := fsmgr.NewSeafdir(repo.Version, newEntries)
 		if err != nil {
 			err := fmt.Errorf("failed to new seafdir: %v", err)
 			return "", err
@@ -3073,7 +3079,7 @@ func putFileRecursive(repo *repomgr.Repo, dirID, toPath string, newDent *fsmgr.S
 	}
 
 	if ret != "" {
-		newdir, err := fsmgr.NewSeafdir(1, entries)
+		newdir, err := fsmgr.NewSeafdir(repo.Version, entries)
 		if err != nil {
 			err := fmt.Errorf("failed to new seafdir: %v", err)
 			return "", err
@@ -3705,6 +3711,9 @@ func commitFileBlocks(repoID, parentDir, fileName, blockIDsJSON, user string, fi
 		}
 	}
 
+	// A commit-only upload has no raw-block request to schedule a recount.
+	// Follow normal uploads: merge any views and refresh the published head.
+	go mergeVirtualRepoPool.AddTask(repo.ID, "")
 	return fileID, nil
 }
 

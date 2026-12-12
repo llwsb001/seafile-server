@@ -381,14 +381,23 @@ func NewDirent(id string, name string, mode uint32, mtime int64, modifier string
 
 // NewSeafdir initializes a SeafDir object
 func NewSeafdir(version int, entries []*SeafDirent) (*SeafDir, error) {
-	if version == 0 && option.UsesGoCore() {
-		return nil, errLegacyObjectWrite
-	}
 	dir := new(SeafDir)
 	dir.Version = version
 	dir.Entries = entries
 	if len(entries) == 0 {
 		dir.DirID = EmptySha1
+		return dir, nil
+	}
+	if version == 0 {
+		for _, entry := range entries {
+			if entry == nil || entry.Name == "" || !utils.IsObjectIDValid(entry.ID) {
+				return nil, fmt.Errorf("invalid legacy directory entry")
+			}
+		}
+		var buf bytes.Buffer
+		encodeLegacyDir(entries, &buf)
+		dir.data = buf.Bytes()
+		dir.DirID = legacyDirID(entries)
 		return dir, nil
 	}
 	jsonstr, err := dir.toJSON()
@@ -405,15 +414,18 @@ func NewSeafdir(version int, entries []*SeafDirent) (*SeafDir, error) {
 
 // NewSeafile initializes a Seafile object
 func NewSeafile(version int, fileSize int64, blkIDs []string) (*Seafile, error) {
-	if version == 0 && option.UsesGoCore() {
-		return nil, errLegacyObjectWrite
-	}
 	seafile := new(Seafile)
 	seafile.Version = version
 	seafile.FileSize = uint64(fileSize)
 	seafile.BlkIDs = blkIDs
 	if len(blkIDs) == 0 {
 		seafile.FileID = EmptySha1
+		return seafile, nil
+	}
+	if version == 0 {
+		if err := encodeLegacyFile(seafile); err != nil {
+			return nil, err
+		}
 		return seafile, nil
 	}
 
@@ -519,34 +531,26 @@ func (seafile *Seafile) fromJSON(b []byte) error {
 	return nil
 }
 
-// ToData converts seafile to JSON-encoded data and writes to w.
+// ToData writes the file object in its repository format.
 func (seafile *Seafile) ToData(w io.Writer) error {
-	buf, err := compress(seafile.data)
-	if err != nil {
-		return err
-	}
-
-	_, err = w.Write(buf)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return writeObject(w, seafile.Version, seafile.data)
 }
 
-// ToData converts seafdir to JSON-encoded data and writes to w.
+// ToData writes the directory object in its repository format.
 func (seafdir *SeafDir) ToData(w io.Writer) error {
-	buf, err := compress(seafdir.data)
-	if err != nil {
-		return err
-	}
+	return writeObject(w, seafdir.Version, seafdir.data)
+}
 
-	_, err = w.Write(buf)
-	if err != nil {
-		return err
+func writeObject(w io.Writer, version int, data []byte) error {
+	if version != 0 {
+		buf, err := compress(data)
+		if err != nil {
+			return err
+		}
+		data = buf
 	}
-
-	return nil
+	_, err := w.Write(data)
+	return err
 }
 
 // FromData reads from p and converts JSON-encoded data to SeafDir.
@@ -613,7 +617,7 @@ func GetSeafileWithZlibReader(repoID string, fileID string, reader io.ReadCloser
 }
 
 func getSeafile(repoID string, fileID string, reader io.ReadCloser) (*Seafile, error) {
-	return readSeafile(store, repoID, fileID, defaultReadVersion(), reader, false)
+	return readSeafile(store, repoID, fileID, detectObjectVersion, reader, false)
 }
 
 // ReadSeafile loads a file object from the given store and repository version.
@@ -707,7 +711,7 @@ func getSeafdir(repoID string, dirID string, reader io.ReadCloser, useCache bool
 			return dir, nil
 		}
 	}
-	seafdir, err := readSeafdir(store, repoID, dirID, defaultReadVersion(), reader, false)
+	seafdir, err := readSeafdir(store, repoID, dirID, detectObjectVersion, reader, false)
 	if err != nil {
 		return nil, err
 	}
@@ -934,9 +938,7 @@ func GetFileCountInfoByPath(repoID, rootID, path string) (*FileCountInfo, error)
 		return nil, err
 	}
 
-	info, err := countDirectoryFiles(dirID, func(id string) (*SeafDir, error) {
-		return GetSeafdir(repoID, id)
-	})
+	info, err := ReadFileCountInfo(store, repoID, dirID, detectObjectVersion)
 	if err != nil {
 		err := fmt.Errorf("failed to get file count in repo %s: %v", repoID, err)
 		return nil, err
@@ -947,13 +949,7 @@ func GetFileCountInfoByPath(repoID, rootID, path string) (*FileCountInfo, error)
 
 // ReadFileCountInfo counts files below a directory in the supplied object store.
 func ReadFileCountInfo(store *objstore.ObjectStore, repoID, dirID string, version int) (*FileCountInfo, error) {
-	return countDirectoryFiles(dirID, func(id string) (*SeafDir, error) {
-		return ReadSeafdir(store, repoID, id, version)
-	})
-}
-
-func countDirectoryFiles(dirID string, readDir func(string) (*SeafDir, error)) (*FileCountInfo, error) {
-	dir, err := readDir(dirID)
+	dir, err := ReadSeafdir(store, repoID, dirID, version)
 	if err != nil {
 		err := fmt.Errorf("failed to get dir: %v", err)
 		return nil, err
@@ -964,7 +960,7 @@ func countDirectoryFiles(dirID string, readDir func(string) (*SeafDir, error)) (
 	entries := dir.Entries
 	for _, de := range entries {
 		if IsDir(de.Mode) {
-			tmpInfo, err := countDirectoryFiles(de.ID, readDir)
+			tmpInfo, err := ReadFileCountInfo(store, repoID, de.ID, version)
 			if err != nil {
 				err := fmt.Errorf("failed to get file count: %v", err)
 				return nil, err
@@ -974,7 +970,15 @@ func countDirectoryFiles(dirID string, readDir func(string) (*SeafDir, error)) (
 			info.Size += tmpInfo.Size
 		} else {
 			info.FileCount++
-			info.Size += de.Size
+			size := de.Size
+			if dir.Version == 0 {
+				file, err := ReadSeafile(store, repoID, de.ID, 0)
+				if err != nil {
+					return nil, err
+				}
+				size = int64(file.FileSize)
+			}
+			info.Size += size
 		}
 	}
 

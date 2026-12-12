@@ -176,7 +176,7 @@ func mergeRepo(repoID string) error {
 		mergeVirtualRepo(vInfo.OriginRepoID, repoID)
 	} else {
 		roots := []string{baseRoot, origRoot, root}
-		opt := new(mergeOptions)
+		opt := &mergeOptions{version: origRepo.Version}
 		opt.remoteRepoID = repoID
 		opt.remoteHead = head.CommitID
 

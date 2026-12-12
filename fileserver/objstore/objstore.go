@@ -22,7 +22,7 @@ type storageBackend interface {
 	read(repoID string, objID string, w io.Writer) (err error)
 	readAt(repoID, objID string, buf []byte, offset int64) (int, error)
 	// Write the contents from r to the object.
-	write(repoID string, objID string, r io.Reader, sync bool) (err error)
+	write(repoID string, objID string, r io.Reader, sync, exclusive bool) (err error)
 	// syncObject flushes an already written object without changing its contents.
 	syncObject(repoID, objID string) error
 	// exists checks whether an object exists.
@@ -57,7 +57,13 @@ func (s *ObjectStore) ReadAt(repoID, objID string, buf []byte, offset int64) (in
 
 // Write data to storage backends.
 func (s *ObjectStore) Write(repoID string, objID string, r io.Reader, sync bool) (err error) {
-	return s.backend.write(repoID, objID, r, sync)
+	return s.backend.write(repoID, objID, r, sync, false)
+}
+
+// Create durably publishes a complete object without replacing an existing
+// object, even when separate processes race to create the same ID.
+func (s *ObjectStore) Create(repoID, objID string, r io.Reader) error {
+	return s.backend.write(repoID, objID, r, true, true)
 }
 
 // Sync flushes an existing object and its directory entries.

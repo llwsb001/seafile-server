@@ -61,8 +61,8 @@ func (w *fileWriter) copyTrees(ctx context.Context, transfer libraryTransfer) (*
 	if err != nil {
 		return nil, nil, rpcError(errBadArgs, "Invalid repo")
 	}
-	if repo.IsCorrupted || repo.Version != 1 {
-		return nil, nil, rpcError(errBadArgs, "File RPC requires a version 1 library")
+	if repo.IsCorrupted || (repo.Version != 0 && repo.Version != 1) {
+		return nil, nil, rpcError(errBadArgs, "Unsupported library for file copy")
 	}
 	permission, err := w.permissions.check(ctx, repo.ID, transfer.user)
 	if err != nil {

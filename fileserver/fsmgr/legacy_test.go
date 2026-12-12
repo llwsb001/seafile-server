@@ -80,10 +80,60 @@ func TestSQLiteFileserverReadsLegacyFSObjects(t *testing.T) {
 	if err != nil || file.Version != 0 || file.FileSize != 256 || len(file.BlkIDs) != 1 || file.BlkIDs[0] != blockID {
 		t.Fatalf("legacy file read failed: %+v, %v", file, err)
 	}
-	if _, err := NewSeafile(0, 256, []string{blockID}); err != errLegacyObjectWrite {
-		t.Fatalf("legacy file creation did not reject an incompatible write: %v", err)
+}
+
+func TestLegacyObjectEncoding(t *testing.T) {
+	previousStore := store
+	store = objstore.OpenFilesystem(t.TempDir(), "fs")
+	t.Cleanup(func() { store = previousStore })
+	const repoID = "4594277f-b542-4ea1-9c22-bcf2d59d4e3c"
+	blocks := []string{strings.Repeat("cd", 20), strings.Repeat("ab", 20)}
+	const fileID = "5fe6170e99e50870de2857d58a4921b3b0346139"
+	const dirID = "105acc23c27af55a39d2a781f4cfc9d4d0da43cc"
+	file, err := NewSeafile(0, 1<<32+256, blocks)
+	if err != nil || file.FileID != fileID {
+		t.Fatalf("file: %+v, %v", file, err)
 	}
-	if _, err := NewSeafdir(0, []*SeafDirent{entry}); err != errLegacyObjectWrite {
-		t.Fatalf("legacy dir creation did not reject an incompatible write: %v", err)
+	if err := SaveSeafile(repoID, file); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := NewSeafdir(0, []*SeafDirent{
+		NewDirent(fileID, "中文", 0100644, 12, "ignored", 256),
+		NewDirent("", "a", 0040000, 10, "", 0),
+	})
+	if err != nil || dir.DirID != dirID {
+		t.Fatalf("directory: %+v, %v", dir, err)
+	}
+	if err := SaveSeafdir(repoID, dir); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{
+		fileID: "000000010000000100000100" + strings.Join(blocks, ""),
+		dirID: "00000003000081a4" + hex.EncodeToString([]byte(fileID)) + "00000006e4b8ade69687" +
+			"00004000" + hex.EncodeToString([]byte(EmptySha1)) + "0000000161",
+	} {
+		var data bytes.Buffer
+		if err := ReadRaw(repoID, id, &data); err != nil || hex.EncodeToString(data.Bytes()) != want {
+			t.Fatalf("object %s: %x, %v", id, data.Bytes(), err)
+		}
+	}
+	if _, err := ReadVerifiedSeafile(store, repoID, fileID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadVerifiedSeafdir(store, repoID, dirID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if counts, err := ReadFileCountInfo(store, repoID, dirID, 0); err != nil || *counts != (FileCountInfo{FileCount: 1, DirCount: 1, Size: 1<<32 + 256}) {
+		t.Fatalf("wrong v0 counts: %+v, %v", counts, err)
+	}
+	for _, id := range []string{"1", strings.Repeat("gg", 20)} {
+		if _, err := NewSeafile(0, 1, []string{id}); err == nil {
+			t.Fatalf("accepted block ID %q", id)
+		}
+	}
+	emptyFile, _ := NewSeafile(0, 0, nil)
+	emptyDir, _ := NewSeafdir(0, nil)
+	if emptyFile.FileID != EmptySha1 || emptyDir.DirID != EmptySha1 {
+		t.Fatal("unexpected empty object IDs")
 	}
 }

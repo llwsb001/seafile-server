@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/haiwen/seafile-server/fileserver/fsmgr"
+	"github.com/haiwen/seafile-server/fileserver/internal/chunking"
 	"github.com/haiwen/seafile-server/fileserver/internal/repocrypt"
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 	"github.com/haiwen/seafile-server/fileserver/utils"
@@ -66,7 +67,11 @@ func (w *fileWriter) putFile(ctx context.Context, args []json.RawMessage) (any, 
 			return false, rpcError(errBadArgs, "file does not exist")
 		}
 		entry := dir.Entries[index]
-		if delta := info.Size() - entry.Size; delta > 0 && w.quota.check(ctx, repoID, delta) != 0 {
+		oldSize, err := tree.fileSize(entry)
+		if err != nil {
+			return false, fileWriteFailure("read previous file size", err)
+		}
+		if delta := info.Size() - oldSize; delta > 0 && w.quota.check(ctx, repoID, delta) != 0 {
 			return false, rpcError(519, "Quota is full")
 		}
 		var rpcErr *searpc.RPCError
@@ -96,6 +101,17 @@ func (w *fileWriter) putFile(ctx context.Context, args []json.RawMessage) (any, 
 	return fileID, nil
 }
 
+func (t *fileTree) fileSize(entry *fsmgr.SeafDirent) (int64, error) {
+	if t.repo.Version != 0 {
+		return entry.Size, nil
+	}
+	file, err := t.reader.File(t.repo, entry.ID)
+	if err != nil {
+		return 0, err
+	}
+	return int64(file.FileSize), nil
+}
+
 func (w *fileWriter) indexLocalFile(ctx context.Context, tree *fileTree, input io.Reader, size int64) (string, *searpc.RPCError) {
 	var key, iv []byte
 	if tree.repo.IsEncrypted {
@@ -111,35 +127,28 @@ func (w *fileWriter) indexLocalFile(ctx context.Context, tree *fileTree, input i
 	}
 	// The C RPC reads its fixed block size directly from the startup file.
 	// The quota object carries that same startup configuration.
-	config := w.quota.config
-	value, found := config.file[configKey{"fileserver", "fixed_block_size"}]
-	blockSize := int64((configValue{text: value, found: found}).int()) << 20
-	if blockSize <= 0 {
-		blockSize = 8 << 20
+	var blockSize int64
+	if tree.repo.Version != 0 {
+		value, found := w.quota.config.file[configKey{"fileserver", "fixed_block_size"}]
+		blockSize = int64((configValue{text: value, found: found}).int()) << 20
+		if blockSize <= 0 {
+			blockSize = 8 << 20
+		}
 	}
-	block := make([]byte, min(size, blockSize))
-	var blockIDs []string
-	for remaining := size; remaining > 0; remaining -= blockSize {
-		if err := ctx.Err(); err != nil {
-			return "", fileWriteFailure("index local file", err)
-		}
-		content := block[:min(remaining, blockSize)]
-		if _, err := io.ReadFull(input, content); err != nil {
-			return "", fileWriteFailure("read local input", err)
-		}
+	blockIDs, err := chunking.Index(ctx, input, size, blockSize, func(content []byte) (string, error) {
 		if key != nil {
 			ciphertext, err := repocrypt.Encrypt(tree.repo.EncVersion, key, iv, content)
 			if err != nil {
-				return "", fileWriteFailure("encrypt local block", err)
+				return "", err
 			}
 			content = ciphertext
 		}
 		sum := sha1.Sum(content)
 		id := hex.EncodeToString(sum[:])
-		if err := tree.reader.blocks.Write(tree.repo.StoreID, id, bytes.NewReader(content), true); err != nil {
-			return "", fileWriteFailure("write local block", err)
-		}
-		blockIDs = append(blockIDs, id)
+		return id, tree.reader.blocks.Write(tree.repo.StoreID, id, bytes.NewReader(content), true)
+	})
+	if err != nil {
+		return "", fileWriteFailure("index local file", err)
 	}
 	file, err := fsmgr.NewSeafile(tree.repo.Version, size, blockIDs)
 	if err != nil {

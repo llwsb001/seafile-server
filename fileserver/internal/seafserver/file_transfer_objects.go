@@ -49,7 +49,7 @@ func (c *libraryCopy) copyFile(file *fsmgr.Seafile) (string, error) {
 		return c.transcodeFile(file)
 	}
 	fromStore, toStore := c.from.repo.StoreID, c.to.repo.StoreID
-	if fromStore == toStore {
+	if fromStore == toStore && file.Version == c.to.repo.Version {
 		return file.FileID, nil
 	}
 	for _, id := range file.BlkIDs {
@@ -74,6 +74,10 @@ func (c *libraryCopy) copyFile(file *fsmgr.Seafile) (string, error) {
 			return "", err
 		}
 	}
+	if file.Version != c.to.repo.Version {
+		// C copy_seafile keeps block boundaries and re-encodes the FS object.
+		return c.saveFile(file, file.BlkIDs)
+	}
 	return file.FileID, c.from.reader.fs.Copy(fromStore, toStore, file.FileID)
 }
 
@@ -89,7 +93,11 @@ func (c *libraryCopy) transcodeFile(file *fsmgr.Seafile) (string, error) {
 			return "", err
 		}
 	}
-	output, err := fsmgr.NewSeafile(file.Version, int64(file.FileSize), ids)
+	return c.saveFile(file, ids)
+}
+
+func (c *libraryCopy) saveFile(file *fsmgr.Seafile, ids []string) (string, error) {
+	output, err := fsmgr.NewSeafile(c.to.repo.Version, int64(file.FileSize), ids)
 	if err != nil {
 		return "", err
 	}

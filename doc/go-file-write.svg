@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="630" viewBox="0 0 1040 630"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Go 核心 · 新建目录与上传文件</title>
+  <desc id="desc">两条路径先写对象，再校验旧 head 并提交 Branch 和 RepoInfo。RPC 新建目录还会在同一事务中写入持久队列。HTTP 上传另行调度后台工作。最终核对分支、文件和统计。</desc>
+  <defs>
+    <style>text { font-family: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }</style>
+    <marker id="arrow-api" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" viewBox="0 0 10 10">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-data" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" viewBox="0 0 10 10">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#15803d"/>
+    </marker>
+    <marker id="arrow-evt" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" viewBox="0 0 10 10">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#9333ea"/>
+    </marker>
+  </defs>
+  <rect width="1040" height="630" fill="#ffffff"/>
+  <text x="26" y="41" font-size="24" font-weight="700" fill="#111827" text-anchor="start">Go 核心 · 新建目录与上传文件</text>
+  <g data-graph-role="legend">
+    <path d="M607 33 h32" stroke="#2563eb" stroke-width="2.3" marker-end="url(#arrow-api)"/>
+  <text x="647" y="39" font-size="16" font-weight="500" fill="#475569" text-anchor="start">处理请求</text>
+    <path d="M748 33 h32" stroke="#15803d" stroke-width="2.3" marker-end="url(#arrow-data)"/>
+  <text x="788" y="39" font-size="16" font-weight="500" fill="#475569" text-anchor="start">发布</text>
+    <path d="M855 33 h32" stroke="#9333ea" stroke-width="2.3" stroke-dasharray="6 4" marker-end="url(#arrow-evt)"/>
+  <text x="895" y="39" font-size="16" font-weight="500" fill="#475569" text-anchor="start">后台处理</text>
+  </g>
+  <g data-graph-role="node" data-node-id="mkdir" data-graph-bounds="24,80,494,176">
+    <rect x="24" y="80" width="470" height="96" rx="9" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+  <text x="259" y="116" font-size="21" font-weight="600" fill="#111827" text-anchor="middle">核心收到 seafile_post_dir</text>
+  <text x="259" y="149" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">生成目录树，写入 FS 对象和 commit</text>
+  </g>
+  <g data-graph-role="node" data-node-id="upload" data-graph-bounds="546,80,1016,176">
+    <rect x="546" y="80" width="470" height="96" rx="9" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+  <text x="781" y="116" font-size="21" font-weight="600" fill="#111827" text-anchor="middle">fileserver 收到 /upload-api/{token}</text>
+  <text x="781" y="149" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">校验令牌，写入数据块、FS 对象和 commit</text>
+  </g>
+  <g data-graph-role="node" data-node-id="rpc-txn" data-graph-bounds="24,228,494,336">
+    <rect x="24" y="228" width="470" height="108" rx="9" fill="#f0fdf4" stroke="#86cfac" stroke-width="1.6"/>
+  <text x="259" y="259" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">publishFileWrite</text>
+  <text x="259" y="288" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">旧 head 匹配后更新 Branch 和 RepoInfo</text>
+  <text x="259" y="315" font-size="17" font-weight="600" fill="#15803d" text-anchor="middle">同一事务写入 GoFileWriteQueue</text>
+  </g>
+  <g data-graph-role="node" data-node-id="http-txn" data-graph-bounds="546,228,1016,336">
+    <rect x="546" y="228" width="470" height="108" rx="9" fill="#f0fdf4" stroke="#86cfac" stroke-width="1.6"/>
+  <text x="781" y="259" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">updateBranch → PublishBranch</text>
+  <text x="781" y="288" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">旧 head 匹配后更新 Branch 和 RepoInfo</text>
+  <text x="781" y="315" font-size="17" font-weight="600" fill="#15803d" text-anchor="middle">MySQL 上传按需核对 GCID</text>
+  </g>
+  <g data-graph-role="node" data-node-id="queue" data-graph-bounds="24,388,494,480">
+    <rect x="24" y="388" width="470" height="92" rx="9" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.6"/>
+  <text x="259" y="422" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">fileserver 轮询持久队列</text>
+  <text x="259" y="453" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">合并虚拟库、更新统计，按库和 head 确认完成</text>
+  </g>
+  <g data-graph-role="node" data-node-id="tasks" data-graph-bounds="546,388,1016,480">
+    <rect x="546" y="388" width="470" height="92" rx="9" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.6"/>
+  <text x="781" y="422" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">fileserver 调度进程内任务</text>
+  <text x="781" y="453" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">分别安排虚拟库合并与统计更新</text>
+  </g>
+  <g data-graph-role="node" data-node-id="verify" data-graph-bounds="24,532,1016,610">
+    <rect x="24" y="532" width="992" height="78" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.6"/>
+  <text x="520" y="563" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">验收时再读一次</text>
+  <text x="520" y="591" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">文件内容与权限正确  ·  虚拟库与源目录一致  ·  RepoSize.head_id 追上 Branch.commit_id</text>
+  </g>
+  <path data-graph-role="edge" data-edge-id="mkdir-rpc-txn" data-source="mkdir" data-target="rpc-txn"
+        d="M259 176 V228" fill="none" stroke="#2563eb" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-api)"/>
+  <text x="275" y="208" font-size="16" font-weight="500" fill="#2563eb" text-anchor="start" data-graph-role="label" data-edge-id="mkdir-rpc-txn">先写对象</text>
+  <path data-graph-role="edge" data-edge-id="upload-http-txn" data-source="upload" data-target="http-txn"
+        d="M781 176 V228" fill="none" stroke="#2563eb" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-api)"/>
+  <text x="797" y="208" font-size="16" font-weight="500" fill="#2563eb" text-anchor="start" data-graph-role="label" data-edge-id="upload-http-txn">先写对象</text>
+  <path data-graph-role="edge" data-edge-id="rpc-txn-queue" data-source="rpc-txn" data-target="queue"
+        d="M259 336 V388" fill="none" stroke="#9333ea" stroke-width="2.3" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrow-evt)"/>
+  <text x="275" y="368" font-size="16" font-weight="500" fill="#9333ea" text-anchor="start" data-graph-role="label" data-edge-id="rpc-txn-queue">提交后可恢复</text>
+  <path data-graph-role="edge" data-edge-id="http-txn-tasks" data-source="http-txn" data-target="tasks"
+        d="M781 336 V388" fill="none" stroke="#9333ea" stroke-width="2.3" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrow-evt)"/>
+  <text x="797" y="368" font-size="16" font-weight="500" fill="#9333ea" text-anchor="start" data-graph-role="label" data-edge-id="http-txn-tasks">提交后调度</text>
+  <path data-graph-role="edge" data-edge-id="queue-verify" data-source="queue" data-target="verify"
+        d="M259 480 V532" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+  <path data-graph-role="edge" data-edge-id="tasks-verify" data-source="tasks" data-target="verify"
+        d="M781 480 V532" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+</svg>

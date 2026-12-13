@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1104" height="610" viewBox="0 0 1104 610"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Seafile Server · 进程与数据流</title>
+  <desc id="desc">Seahub 通过 Searpc 连接核心，也可绕过 RPC 直接读写数据库。客户端直连文件服务。核心与文件服务共同访问元数据和文件对象。通知服务按需独立部署。</desc>
+  <defs>
+    <style>text { font-family: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }</style>
+    <marker id="arrow-api" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" viewBox="0 0 10 10">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-data" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" viewBox="0 0 10 10">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#15803d"/>
+    </marker>
+    <marker id="arrow-evt" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" viewBox="0 0 10 10">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#9333ea"/>
+    </marker>
+  </defs>
+  <rect width="1104" height="610" fill="#ffffff"/>
+  <text x="26" y="41" font-size="24" font-weight="700" fill="#111827" text-anchor="start">Seafile Server · 进程与数据流</text>
+  <g data-graph-role="legend">
+    <path d="M599 33 h32" stroke="#2563eb" stroke-width="2.3" marker-end="url(#arrow-api)"/>
+  <text x="639" y="39" font-size="16" font-weight="500" fill="#475569" text-anchor="start">请求 / RPC</text>
+    <path d="M758 33 h32" stroke="#15803d" stroke-width="2.3" marker-end="url(#arrow-data)"/>
+  <text x="798" y="39" font-size="16" font-weight="500" fill="#475569" text-anchor="start">数据访问</text>
+    <path d="M908 33 h32" stroke="#9333ea" stroke-width="2.3" stroke-dasharray="6 4" marker-end="url(#arrow-evt)"/>
+  <text x="948" y="39" font-size="16" font-weight="500" fill="#475569" text-anchor="start">事件 / 推送</text>
+  </g>
+  <g data-graph-role="node" data-node-id="django" data-graph-bounds="24,82,214,178">
+    <rect x="24" y="82" width="190" height="96" rx="9" fill="#f0fdf4" stroke="#86cfac" stroke-width="1.6"/>
+  <text x="119" y="122" font-size="19" font-weight="600" fill="#111827" text-anchor="middle">Seahub 业务库</text>
+  <text x="119" y="151" font-size="16" font-weight="400" fill="#475569" text-anchor="middle">分享链接、评论等</text>
+  </g>
+  <g data-graph-role="node" data-node-id="hub" data-graph-bounds="318,82,518,178">
+    <rect x="318" y="82" width="200" height="96" rx="9" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+  <text x="418" y="121" font-size="21" font-weight="600" fill="#111827" text-anchor="middle">Seahub</text>
+  <text x="418" y="151" font-size="16" font-weight="400" fill="#475569" text-anchor="middle">Django · Web / API</text>
+  </g>
+  <g data-graph-role="node" data-node-id="client" data-graph-bounds="636,82,834,178">
+    <rect x="636" y="82" width="198" height="96" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.6"/>
+  <text x="735" y="121" font-size="19" font-weight="600" fill="#111827" text-anchor="middle">浏览器与同步端</text>
+  <text x="735" y="151" font-size="16" font-weight="400" fill="#475569" text-anchor="middle">登录、传输、同步</text>
+  </g>
+  <g data-graph-role="node" data-node-id="notify" data-graph-bounds="944,82,1080,178">
+    <rect x="944" y="82" width="136" height="96" rx="9" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.6"/>
+  <text x="1012" y="121" font-size="19" font-weight="600" fill="#111827" text-anchor="middle">通知服务</text>
+  <text x="1012" y="151" font-size="16" font-weight="400" fill="#475569" text-anchor="middle">Go · 8083</text>
+  </g>
+  <path d="M274 250 H870 Q882 250 882 262 V444 Q882 456 870 456 H274 Q262 456 262 444 V262 Q262 250 274 250 Z" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <g data-graph-role="node" data-node-id="core" data-graph-bounds="286,274,534,400">
+    <rect x="286" y="274" width="248" height="126" rx="9" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+  <text x="410" y="307" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">核心 · Searpc</text>
+  <text x="410" y="342" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">C  ·  seaf-server</text>
+  <text x="410" y="372" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">Go  ·  seaf-server-go</text>
+  </g>
+  <g data-graph-role="node" data-node-id="http" data-graph-bounds="630,274,858,400">
+    <rect x="630" y="274" width="228" height="126" rx="9" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+  <text x="744" y="307" font-size="20" font-weight="600" fill="#111827" text-anchor="middle">文件 HTTP · 8082</text>
+  <text x="744" y="342" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">C  ·  核心内置</text>
+  <text x="744" y="372" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">Go  ·  fileserver</text>
+  </g>
+  <text x="572" y="435" font-size="17" font-weight="600" fill="#475569" text-anchor="middle">seafile-controller  按配置启动服务</text>
+  <g data-graph-role="node" data-node-id="store" data-graph-bounds="24,514,1080,590">
+    <rect x="24" y="514" width="1056" height="76" rx="9" fill="#f0fdf4" stroke="#86cfac" stroke-width="1.6"/>
+  <text x="552" y="543" font-size="19" font-weight="600" fill="#111827" text-anchor="middle">核心与文件服务共享数据</text>
+  <text x="552" y="570" font-size="17" font-weight="400" fill="#475569" text-anchor="middle">仓库与身份元数据  ·  SQLite 或 MySQL　　│　　本地对象  ·  commits / fs / blocks</text>
+  </g>
+  <path data-graph-role="edge" data-edge-id="client-hub" data-source="client" data-target="hub"
+        d="M636 130 H518" fill="none" stroke="#2563eb" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-api)"/>
+  <text x="577" y="117" font-size="16" font-weight="500" fill="#2563eb" text-anchor="middle" data-graph-role="label" data-edge-id="client-hub">Web / API</text>
+  <path data-graph-role="edge" data-edge-id="hub-django" data-source="hub" data-target="django"
+        d="M318 130 H214" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+  <text x="266" y="117" font-size="16" font-weight="500" fill="#15803d" text-anchor="middle" data-graph-role="label" data-edge-id="hub-django">ORM</text>
+  <path data-graph-role="edge" data-edge-id="notify-client" data-source="notify" data-target="client"
+        d="M944 130 H834" fill="none" stroke="#9333ea" stroke-width="2.3" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrow-evt)"/>
+  <text x="889" y="117" font-size="16" font-weight="500" fill="#9333ea" text-anchor="middle" data-graph-role="label" data-edge-id="notify-client">WebSocket</text>
+  <path data-graph-role="edge" data-edge-id="hub-core" data-source="hub" data-target="core"
+        d="M418 178 V274" fill="none" stroke="#2563eb" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-api)"/>
+  <text x="432" y="224" font-size="16" font-weight="500" fill="#2563eb" text-anchor="start" data-graph-role="label" data-edge-id="hub-core">seafile.sock</text>
+  <path data-graph-role="edge" data-edge-id="client-http" data-source="client" data-target="http"
+        d="M735 178 V274" fill="none" stroke="#2563eb" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-api)"/>
+  <text x="749" y="224" font-size="16" font-weight="500" fill="#2563eb" text-anchor="start" data-graph-role="label" data-edge-id="client-http">上传 / 下载 / 同步</text>
+  <path data-graph-role="edge" data-edge-id="hub-store" data-source="hub" data-target="store"
+        d="M343 178 V214 H192 V514" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+  <text x="175" y="322" font-size="16" font-weight="500" fill="#15803d" text-anchor="end" data-graph-role="label" data-edge-id="hub-store">直接执行 SQL</text>
+  <text x="175" y="349" font-size="16" font-weight="400" fill="#475569" text-anchor="end">归属、群组、权限</text>
+  <path data-graph-role="edge" data-edge-id="http-core" data-source="http" data-target="core"
+        d="M630 338 H534" fill="none" stroke="#2563eb" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-api)"/>
+  <text x="582" y="325" font-size="16" font-weight="500" fill="#2563eb" text-anchor="middle" data-graph-role="label" data-edge-id="http-core">查令牌</text>
+  <path data-graph-role="edge" data-edge-id="http-notify" data-source="http" data-target="notify"
+        d="M858 338 H974 V178" fill="none" stroke="#9333ea" stroke-width="2.3" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#arrow-evt)"/>
+  <text x="913" y="325" font-size="16" font-weight="500" fill="#9333ea" text-anchor="middle" data-graph-role="label" data-edge-id="http-notify">/events</text>
+  <path data-graph-role="edge" data-edge-id="notify-store" data-source="notify" data-target="store"
+        d="M1050 178 V514" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+  <text x="1035" y="434" font-size="16" font-weight="500" fill="#15803d" text-anchor="end" data-graph-role="label" data-edge-id="notify-store">GroupUser</text>
+  <path data-graph-role="edge" data-edge-id="core-store" data-source="core" data-target="store"
+        d="M336 400 V514" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+  <text x="350" y="491" font-size="16" font-weight="500" fill="#15803d" text-anchor="start" data-graph-role="label" data-edge-id="core-store">读写</text>
+  <path data-graph-role="edge" data-edge-id="http-store" data-source="http" data-target="store"
+        d="M810 400 V514" fill="none" stroke="#15803d" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-data)"/>
+  <text x="824" y="491" font-size="16" font-weight="500" fill="#15803d" text-anchor="start" data-graph-role="label" data-edge-id="http-store">读写</text>
+</svg>
